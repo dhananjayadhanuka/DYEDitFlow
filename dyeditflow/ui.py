@@ -1,0 +1,541 @@
+from copy import deepcopy
+from pathlib import Path
+import os
+import tempfile
+import time
+
+from PySide6.QtCore import Qt, QThread, Signal, QUrl, QTimer
+from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
+from PySide6.QtMultimediaWidgets import QVideoWidget
+from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
+    QHBoxLayout, QPushButton, QListWidget, QLabel, QDoubleSpinBox, QFormLayout,
+    QLineEdit, QComboBox, QFileDialog, QMessageBox, QSplitter, QProgressBar,
+    QSlider, QGroupBox)
+
+from .model import Clip, AudioClip, Project
+from .engine import Renderer, inspect_media, Cancelled
+
+
+class RenderJob(QThread):
+    progress = Signal(float)
+    completed = Signal(str)
+    failed = Signal(str)
+
+    def __init__(self, project, target, preview):
+        super().__init__()
+        self.project, self.target, self.preview = deepcopy(project), target, preview
+        self.renderer = Renderer()
+
+    def run(self):
+        try:
+            self.renderer.render(self.project, self.target, self.progress.emit, self.preview)
+            self.completed.emit(self.target)
+        except Cancelled:
+            self.failed.emit('Cancelled / අවලංගු කළා')
+        except Exception as error:
+            self.failed.emit(str(error))
+
+
+class Window(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.project = Project([])
+        self.filename = None
+        self.dirty = False
+        self.undo_stack, self.redo_stack = [], []
+        self.job = None
+        self.language = 'si'
+        self.loading = False
+        self.active_kind = 'video'
+        self.cache = tempfile.TemporaryDirectory(prefix='dyedit-preview-')
+        self.recovery = Path(os.environ.get('LOCALAPPDATA', tempfile.gettempdir())) / 'DYEDitFlow' / 'recovery.dyeproj'
+        self.resize(1150, 760)
+        self.setAcceptDrops(True)
+        self.setWindowTitle('DYEDitFlow • Development prototype')
+        self.player = QMediaPlayer(self)
+        self.audio = QAudioOutput(self)
+        self.audio.setVolume(.7)
+        self.player.setAudioOutput(self.audio)
+        root = QWidget()
+        self.setCentralWidget(root)
+        layout = QVBoxLayout(root)
+        top = QHBoxLayout()
+        layout.addLayout(top)
+        self.buttons = []
+        for si, en, callback in [('නව Project', 'New', self.new), ('Project අරින්න', 'Open project', self.open), ('Project Save', 'Save project', self.save), ('Video එකතු කරන්න', 'Import videos', self.import_files), ('Preview හදන්න', 'Render preview', self.preview), ('Video Export (MP4)', 'Export video (MP4)', self.export)]:
+            button = QPushButton(si)
+            button.clicked.connect(callback)
+            self.buttons.append((button, si, en))
+            top.addWidget(button)
+        self.lang = QComboBox()
+        self.lang.addItems(['සිංහල', 'English'])
+        self.lang.currentIndexChanged.connect(self.translate)
+        top.addWidget(self.lang)
+        self.theme = QComboBox()
+        self.theme.addItems(['Dark', 'Light'])
+        self.theme.currentIndexChanged.connect(self.set_theme)
+        top.addWidget(self.theme)
+        self.notice = QLabel('මුල් prototype එක • Video clips අනුපිළිවෙළට trim කර, preview සහ export කරන්න.')
+        layout.addWidget(self.notice)
+        split = QSplitter()
+        layout.addWidget(split, 1)
+        media = QWidget()
+        left = QVBoxLayout(media)
+        left.addWidget(QLabel('Timeline / Clip අනුපිළිවෙළ'))
+        self.clips = QListWidget()
+        self.clips.currentRowChanged.connect(self.select)
+        left.addWidget(self.clips)
+        audio_import = QPushButton('Audio එකතු කරන්න / Import audio')
+        audio_import.clicked.connect(self.import_audio)
+        left.addWidget(audio_import)
+        left.addWidget(QLabel('Audio / Music — video එක සමඟ මිශ්‍ර වේ'))
+        self.audio_clips = QListWidget()
+        self.audio_clips.currentRowChanged.connect(self.select_audio)
+        left.addWidget(self.audio_clips)
+        help_text = QLabel('Import: දැනට තිබෙන file එක තෝරන්න.\nSave project: නැවත edit කිරීමට .dyeproj\nExport video: බලන්න / share කරන්න .mp4')
+        help_text.setWordWrap(True)
+        left.addWidget(help_text)
+        row = QHBoxLayout()
+        for name, callback in [('↑', lambda: self.move(-1)), ('↓', lambda: self.move(1)), ('Duplicate', self.duplicate), ('Delete', self.delete)]:
+            b = QPushButton(name)
+            b.clicked.connect(callback)
+            row.addWidget(b)
+        left.addLayout(row)
+        split.addWidget(media)
+        center = QWidget()
+        center_layout = QVBoxLayout(center)
+        self.video = QVideoWidget()
+        self.video.setMinimumSize(320, 240)
+        self.player.setVideoOutput(self.video)
+        center_layout.addWidget(self.video, 1)
+        playback = QHBoxLayout()
+        play = QPushButton('▶ / Ⅱ')
+        play.clicked.connect(self.play)
+        playback.addWidget(play)
+        self.seek = QSlider(Qt.Orientation.Horizontal)
+        self.seek.sliderMoved.connect(self.player.setPosition)
+        self.player.positionChanged.connect(self.seek.setValue)
+        self.player.durationChanged.connect(lambda value: self.seek.setRange(0, value))
+        self.player.errorOccurred.connect(lambda *_: self.statusBar().showMessage(self.player.errorString()))
+        playback.addWidget(self.seek)
+        center_layout.addLayout(playback)
+        split.addWidget(center)
+        properties = QGroupBox('Properties / සැකසුම්')
+        form = QFormLayout(properties)
+        self.start = QDoubleSpinBox()
+        self.end = QDoubleSpinBox()
+        self.volume = QDoubleSpinBox()
+        self.fade = QDoubleSpinBox()
+        self.at = QDoubleSpinBox()
+        self.at.setRange(0, 86400)
+        self.at.setDecimals(3)
+        self.at.setSuffix(' s')
+        self.at.setToolTip('Audio playback starts at this position in the project. Trim start/end refer to the source file.')
+        self.at.setEnabled(False)
+        form.addRow('Audio starts at', self.at)
+        for widget in (self.start, self.end, self.fade):
+            widget.setRange(0, 86400)
+            widget.setDecimals(3)
+            widget.setSuffix(' s')
+        self.volume.setRange(0, 2)
+        self.volume.setSingleStep(.1)
+        for label, widget in [('Trim start', self.start), ('Trim end', self.end), ('Volume (0–2)', self.volume), ('Fade in/out', self.fade)]:
+            form.addRow(label, widget)
+        apply = QPushButton('Apply trim / සැකසුම් යොදන්න')
+        apply.clicked.connect(self.apply)
+        form.addRow(apply)
+        self.title = QLineEdit()
+        self.title.setPlaceholderText('සිංහල / English')
+        self.title.setMaxLength(2000)
+        self.title.editingFinished.connect(self.change_title)
+        form.addRow('Title (whole video)', self.title)
+        self.preset = QComboBox()
+        self.preset.addItems(['720p • 16:9', '1080p • 16:9', 'Shorts • 9:16'])
+        self.preset.currentIndexChanged.connect(self.change_preset)
+        form.addRow('Export size', self.preset)
+        self.fps = QComboBox()
+        self.fps.addItems(['24', '30', '60'])
+        self.fps.setCurrentText('30')
+        self.fps.currentIndexChanged.connect(self.change_fps)
+        form.addRow('FPS', self.fps)
+        self.info = QLabel('')
+        self.info.setWordWrap(True)
+        form.addRow(self.info)
+        split.addWidget(properties)
+        split.setSizes([280, 580, 290])
+        self.editor = split
+        bottom = QHBoxLayout()
+        self.progress = QProgressBar()
+        bottom.addWidget(self.progress)
+        self.cancel = QPushButton('Cancel / නවත්වන්න')
+        self.cancel.setEnabled(False)
+        self.cancel.clicked.connect(lambda: self.job.renderer.cancel() if self.job else None)
+        bottom.addWidget(self.cancel)
+        layout.addLayout(bottom)
+        for key, callback in [('Ctrl+N', self.new), ('Ctrl+O', self.open), ('Ctrl+S', self.save), ('Ctrl+E', self.export), ('Ctrl+Z', self.undo), ('Ctrl+Y', self.redo), ('Space', self.play), ('Delete', self.delete)]:
+            action = QAction(self)
+            action.setShortcut(QKeySequence(key))
+            action.triggered.connect(callback)
+            self.addAction(action)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.autosave)
+        self.timer.start(120000)
+        self.set_theme()
+        self.refresh()
+        QTimer.singleShot(0, self.offer_recovery)
+
+    def error(self, error):
+        QMessageBox.warning(self, 'DYEDitFlow', str(error))
+
+    def translate(self):
+        self.language = 'si' if self.lang.currentIndex() == 0 else 'en'
+        for button, si, en in self.buttons:
+            button.setText(si if self.language == 'si' else en)
+        self.notice.setText('මුල් prototype එක • Video clips අනුපිළිවෙළට trim කර, preview සහ export කරන්න.' if self.language == 'si' else 'Development prototype • Sequential video trimming, rendered preview and export.')
+
+    def set_theme(self):
+        self.setStyleSheet('QWidget { background:#171c27; color:#e5eaf4; font-size:13px; } QPushButton,QComboBox,QDoubleSpinBox,QLineEdit { background:#293349; padding:7px; border:1px solid #46536b; border-radius:4px; } QPushButton:hover { background:#3b4b68; } QListWidget { background:#101620; } QListWidget::item { padding:12px; } QListWidget::item:selected { background:#235e80; } QProgressBar::chunk { background:#38b8b0; }' if self.theme.currentIndex() == 0 else '')
+
+    def checkpoint(self):
+        self.undo_stack.append(deepcopy(self.project))
+        self.undo_stack = self.undo_stack[-100:]
+        self.redo_stack.clear()
+        self.dirty = True
+        self.player.stop()
+        self.player.setSource(QUrl())
+        self.progress.setValue(0)
+        self.statusBar().showMessage('Project changed — render preview again / Preview නැවත හදන්න')
+
+    def active_list(self):
+        return self.audio_clips if self.active_kind == 'audio' else self.clips
+
+    def active_entries(self):
+        return self.project.audio_clips if self.active_kind == 'audio' else self.project.clips
+
+    def refresh(self, row=0):
+        self.loading = True
+        self.clips.blockSignals(True)
+        self.audio_clips.blockSignals(True)
+        self.clips.clear()
+        for n, clip in enumerate(self.project.clips):
+            self.clips.addItem(f'{n+1:02}  {Path(clip.path).name}\n      {clip.start:.2f} → {clip.end:.2f} s  •  {clip.duration:.2f} s')
+        self.audio_clips.clear()
+        for n, clip in enumerate(self.project.audio_clips):
+            self.audio_clips.addItem(f'♫ {n+1:02}  {Path(clip.path).name}\n      At {clip.at:.2f} s • {clip.duration:.2f} s • Volume {clip.volume:.2f}')
+        self.title.setText(self.project.title)
+        self.preset.setCurrentIndex({(1280,720):0, (1920,1080):1, (720,1280):2}.get((self.project.width,self.project.height),0))
+        self.fps.setCurrentText(str(self.project.fps))
+        selected = min(row, len(self.active_entries())-1)
+        self.active_list().setCurrentRow(selected)
+        self.clips.blockSignals(False)
+        self.audio_clips.blockSignals(False)
+        self.load_properties(selected)
+        self.info.setText(f'{len(self.project.clips)} video • {len(self.project.audio_clips)} audio • {self.project.duration:.2f} s\n{self.project.width} × {self.project.height} / {self.project.fps} FPS\nPreview: 480p render')
+        self.loading = False
+
+    def select(self, row):
+        self.activate('video', row)
+
+    def select_audio(self, row):
+        self.activate('audio', row)
+
+    def activate(self, kind, row):
+        if row < 0 or self.loading:
+            return
+        self.active_kind = kind
+        other = self.clips if kind == 'audio' else self.audio_clips
+        other.blockSignals(True)
+        other.setCurrentRow(-1)
+        other.blockSignals(False)
+        self.load_properties(row)
+
+    def load_properties(self, row):
+        self.at.setEnabled(self.active_kind == 'audio')
+        if 0 <= row < len(self.active_entries()):
+            clip = self.active_entries()[row]
+            self.start.setValue(clip.start)
+            self.end.setValue(clip.end)
+            self.volume.setValue(clip.volume)
+            self.fade.setValue(clip.fade)
+            self.at.setValue(clip.at if isinstance(clip, AudioClip) else 0)
+        else:
+            for widget in (self.start, self.end, self.volume, self.fade, self.at):
+                widget.setValue(0)
+
+    def import_files(self):
+        if self.job:
+            return
+        paths, _ = QFileDialog.getOpenFileNames(self, 'Import existing videos — select files, not a new name', '', 'Video (*.mp4 *.mov *.mkv *.avi *.webm);;All files (*)')
+        self.add_files(paths)
+
+    def import_audio(self):
+        if self.job:
+            return
+        paths, _ = QFileDialog.getOpenFileNames(self, 'Import existing audio / music', '', 'Audio (*.mp3 *.wav *.aac *.m4a *.flac *.ogg *.wma);;All files (*)')
+        self.add_files(paths, 'audio')
+
+    def add_files(self, paths, kind=None):
+        if self.job or not paths:
+            return
+        videos, audios = [], []
+        for path in paths:
+            try:
+                meta = inspect_media(path)
+                is_audio = kind == 'audio' or not meta['video']
+                if is_audio:
+                    if not meta['audio']:
+                        raise ValueError('This file has no audio stream')
+                    audios.append(AudioClip(str(Path(path).resolve()), 0, meta['duration']))
+                else:
+                    videos.append(Clip(str(Path(path).resolve()), 0, meta['duration']))
+            except Exception as error:
+                self.error(f'{Path(path).name}: {error}')
+        if videos or audios:
+            self.checkpoint()
+            self.project.clips.extend(videos)
+            self.project.audio_clips.extend(audios)
+            self.active_kind = 'audio' if audios else 'video'
+            self.refresh(len(self.active_entries())-1)
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls() and not self.job:
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        self.add_files([url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()])
+
+    def apply(self):
+        row = self.active_list().currentRow()
+        if row < 0 or self.job:
+            return
+        try:
+            old = self.active_entries()[row]
+            values = (old.path, self.start.value(), self.end.value(), self.volume.value(), self.fade.value())
+            clip = AudioClip(*values, self.at.value()) if self.active_kind == 'audio' else Clip(*values)
+            clip.validate()
+            if clip.end > inspect_media(clip.path)['duration'] + .05:
+                raise ValueError('Trim end exceeds source duration')
+            self.checkpoint()
+            self.active_entries()[row] = clip
+            self.refresh(row)
+        except Exception as error:
+            self.error(error)
+
+    def change_title(self):
+        if not self.loading and not self.job and self.title.text() != self.project.title:
+            self.checkpoint()
+            self.project.title = self.title.text()
+
+    def change_preset(self):
+        if not self.loading and not self.job:
+            self.checkpoint()
+            self.project.width, self.project.height = [(1280,720),(1920,1080),(720,1280)][self.preset.currentIndex()]
+            self.refresh(self.active_list().currentRow())
+
+    def change_fps(self):
+        if not self.loading and not self.job:
+            self.checkpoint()
+            self.project.fps = int(self.fps.currentText())
+            self.refresh(self.active_list().currentRow())
+
+    def move(self, delta):
+        row = self.active_list().currentRow()
+        if self.job or not 0 <= row+delta < len(self.active_entries()) or row < 0:
+            return
+        self.checkpoint()
+        entries = self.active_entries()
+        entries[row], entries[row+delta] = entries[row+delta], entries[row]
+        self.refresh(row+delta)
+
+    def duplicate(self):
+        row = self.active_list().currentRow()
+        if row >= 0 and not self.job:
+            self.checkpoint()
+            self.active_entries().insert(row+1, deepcopy(self.active_entries()[row]))
+            self.refresh(row+1)
+
+    def delete(self):
+        row = self.active_list().currentRow()
+        if row >= 0 and not self.job and not isinstance(QApplication.focusWidget(), (QLineEdit, QDoubleSpinBox)):
+            self.checkpoint()
+            self.active_entries().pop(row)
+            self.refresh(row)
+
+    def undo(self):
+        if self.undo_stack and not self.job:
+            self.redo_stack.append(deepcopy(self.project))
+            self.project = self.undo_stack.pop()
+            self.dirty = True
+            self.player.setSource(QUrl())
+            self.refresh()
+
+    def redo(self):
+        if self.redo_stack and not self.job:
+            self.undo_stack.append(deepcopy(self.project))
+            self.project = self.redo_stack.pop()
+            self.dirty = True
+            self.player.setSource(QUrl())
+            self.refresh()
+
+    def confirm_discard(self):
+        if self.job:
+            return False
+        if not self.dirty:
+            return True
+        answer = QMessageBox.question(self, 'Unsaved project', 'Save changes? / වෙනස්කම් Save කරන්නද?', QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel)
+        return self.save() if answer == QMessageBox.StandardButton.Save else answer == QMessageBox.StandardButton.Discard
+
+    def new(self):
+        if self.confirm_discard():
+            self.player.setSource(QUrl())
+            self.project, self.filename = Project([]), None
+            self.undo_stack.clear()
+            self.redo_stack.clear()
+            self.dirty = False
+            self.refresh()
+
+    def open(self):
+        if not self.confirm_discard():
+            return
+        path, _ = QFileDialog.getOpenFileName(self, 'Open project', '', 'DYEDitFlow (*.dyeproj)')
+        if path:
+            try:
+                project = Project.load(path)
+                self.player.setSource(QUrl())
+                self.project, self.filename, self.dirty = project, path, False
+                self.undo_stack.clear()
+                self.redo_stack.clear()
+                self.refresh()
+            except Exception as error:
+                self.error(error)
+
+    def save(self):
+        if self.job:
+            return False
+        path = self.filename
+        if not path:
+            folder = Path.home() / 'Documents' / 'My Video Projects'
+            path, _ = QFileDialog.getSaveFileName(self, 'Save project', str(folder / 'Untitled.dyeproj'), 'DYEDitFlow (*.dyeproj)')
+        if not path:
+            return False
+        if not path.lower().endswith('.dyeproj'):
+            path += '.dyeproj'
+        try:
+            self.change_title()
+            self.project.save(path)
+            self.filename, self.dirty = path, False
+            self.recovery.unlink(missing_ok=True)
+            self.statusBar().showMessage(f'Project saved / Save කළා: {path} — MP4 සඳහා Export video භාවිත කරන්න')
+            self.setWindowTitle(f'DYEDitFlow • {Path(path).name}')
+            return True
+        except Exception as error:
+            self.error(error)
+            return False
+
+    def autosave(self):
+        if self.dirty and (self.project.clips or self.project.audio_clips) and not self.job:
+            try:
+                self.project.save(self.recovery)
+            except Exception as error:
+                self.statusBar().showMessage(f'Autosave failed: {error}')
+
+    def offer_recovery(self):
+        if self.recovery.exists() and QMessageBox.question(self, 'Recovery', 'Recover the last autosaved project? / කලින් Project එක නැවත ගන්නද?') == QMessageBox.StandardButton.Yes:
+            try:
+                self.project = Project.load(self.recovery)
+                self.dirty = True
+                self.refresh()
+            except Exception as error:
+                self.error(error)
+
+    def preview(self):
+        if not self.job:
+            self.start_render(str(Path(self.cache.name) / f'preview-{time.time_ns()}.mp4'), True)
+
+    def export(self):
+        if self.job:
+            return
+        if not self.project.clips and not self.project.audio_clips:
+            self.error('Import a video or audio file first / මුලින් Video හෝ Audio එකතු කරන්න')
+            return
+        path, _ = QFileDialog.getSaveFileName(self, 'Export MP4 — choose a new filename', str(Path.home() / 'Videos' / 'DYEDitFlow.mp4'), 'MP4 (*.mp4)')
+        if path:
+            self.start_render(path if path.lower().endswith('.mp4') else path+'.mp4', False)
+
+    def start_render(self, path, preview):
+        if not self.project.clips and not self.project.audio_clips:
+            self.error('Import video or audio first / මුලින් Video හෝ Audio එකතු කරන්න')
+            return
+        self.change_title()
+        self.player.stop()
+        self.job = RenderJob(self.project, path, preview)
+        self.job.progress.connect(self.render_progress)
+        self.job.completed.connect(lambda target: self.render_completed(target, preview))
+        self.job.failed.connect(self.error)
+        self.job.finished.connect(self.render_finished)
+        self.started = time.monotonic()
+        self.editor.setEnabled(False)
+        for button, *_ in self.buttons:
+            button.setEnabled(False)
+        self.cancel.setEnabled(True)
+        self.progress.setValue(0)
+        self.job.start()
+
+    def render_progress(self, fraction):
+        elapsed = time.monotonic()-self.started
+        self.progress.setValue(int(fraction*100))
+        remaining = elapsed*(1/fraction-1) if fraction > .01 else 0
+        self.statusBar().showMessage(f'{fraction:.0%} • elapsed {elapsed:.0f}s • estimated remaining {remaining:.0f}s')
+
+    def render_completed(self, path, preview):
+        if preview:
+            self.player.setSource(QUrl())
+            for old in Path(self.cache.name).glob('preview-*.mp4'):
+                if str(old) != path:
+                    try:
+                        old.unlink()
+                    except OSError:
+                        pass
+            self.player.setSource(QUrl.fromLocalFile(path))
+            self.player.play()
+        else:
+            QMessageBox.information(self, 'Export completed', f'MP4 saved / Save කළා:\n{path}')
+
+    def render_finished(self):
+        self.job.deleteLater()
+        self.job = None
+        self.editor.setEnabled(True)
+        for button, *_ in self.buttons:
+            button.setEnabled(True)
+        self.cancel.setEnabled(False)
+
+    def play(self):
+        if self.job or isinstance(QApplication.focusWidget(), QLineEdit):
+            return
+        if self.player.source().isEmpty():
+            self.preview()
+        elif self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self.player.pause()
+        else:
+            self.player.play()
+
+    def closeEvent(self, event):
+        if self.job:
+            self.error('Cancel the render and wait before closing / Render එක නවත්වා රැඳී සිටින්න')
+            event.ignore()
+        elif self.confirm_discard():
+            self.player.setSource(QUrl())
+            self.cache.cleanup()
+            self.recovery.unlink(missing_ok=True)
+            event.accept()
+        else:
+            event.ignore()
+
+
+def main():
+    app = QApplication.instance() or QApplication([])
+    app.setApplicationName('DYEDitFlow')
+    window = Window()
+    window.show()
+    return app.exec()

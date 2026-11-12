@@ -1,0 +1,154 @@
+"""Real FFmpeg integration checks; requires requirements.txt dependencies."""
+import os
+os.environ.setdefault('QT_QPA_PLATFORM', 'offscreen')
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+import array
+import math
+
+try:
+    from PySide6.QtWidgets import QApplication
+    from dyeditflow.engine import FFMPEG, FLAGS, Renderer, Cancelled, inspect_media
+    from dyeditflow.model import Clip, AudioClip, Project
+    AVAILABLE = True
+except ImportError:
+    AVAILABLE = False
+
+
+@unittest.skipUnless(AVAILABLE, 'Install requirements.txt to test actual rendering')
+class RenderTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        self.red = self.root / 'red.mp4'
+        self.blue = self.root / 'blue.mp4'
+        self.tone = self.root / 'music.wav'
+        self.ffmpeg('-f','lavfi','-i','color=red:s=320x180:r=30:d=1', '-f','lavfi','-i','sine=frequency=440:duration=1', '-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-shortest', str(self.red))
+        self.ffmpeg('-f','lavfi','-i','color=blue:s=320x180:r=30:d=1', '-c:v','libx264','-pix_fmt','yuv420p',str(self.blue))
+        self.ffmpeg('-f','lavfi','-i','sine=frequency=880:duration=1.2','-c:a','pcm_s16le',str(self.tone))
+
+    def ffmpeg(self, *args):
+        result = subprocess.run([FFMPEG,'-y','-hide_banner','-loglevel','error',*args],capture_output=True,creationflags=FLAGS,timeout=60)
+        self.assertEqual(result.returncode,0,result.stderr.decode(errors='replace'))
+        return result.stdout
+
+    def test_render_with_audio_silent_source_unicode_title_and_preview(self):
+        project = Project([Clip(str(self.red),0,.8,.5,.1),Clip(str(self.blue),0,.6)],'ආයුබෝවන් • Hello')
+        for preview, size in [(False,(1280,720)), (True,(854,480))]:
+            with self.subTest(preview=preview):
+                destination = self.root / ('preview.mp4' if preview else 'export.mp4')
+                progress = []
+                Renderer().render(project,destination,progress.append,preview)
+                metadata = inspect_media(destination)
+                self.assertEqual(metadata['size'],size)
+                self.assertTrue(metadata['audio'])
+                self.assertAlmostEqual(metadata['duration'],1.4,delta=.15)
+                self.assertEqual(progress[-1],1)
+                self.ffmpeg('-i',str(destination),'-f','null','-')
+                # Decode early/late frames: trim/order survive rendering, above title area.
+                for position, color in [(.3,0),(1.1,2)]:
+                    pixels = self.ffmpeg('-ss',str(position),'-i',str(destination),'-vf','crop=32:32:0:0','-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','pipe:1')
+                    means = [sum(pixels[c::3])/len(pixels[c::3]) for c in range(3)]
+                    self.assertGreater(means[color],150)
+                    self.assertLess(means[(color+1)%3],70)
+
+    def test_cancel_and_existing_target_preserve_files(self):
+        project = Project([Clip(str(self.red),0,.8)])
+        renderer = Renderer()
+        renderer.cancel()
+        target = self.root / 'cancel.mp4'
+        with self.assertRaises(Cancelled):
+            renderer.render(project,target)
+        self.assertFalse(target.exists())
+        target.write_bytes(b'original')
+        with self.assertRaises(ValueError):
+            Renderer().render(project,target)
+        self.assertEqual(target.read_bytes(),b'original')
+
+    def samples(self, destination):
+        raw = self.ffmpeg('-i',str(destination),'-vn','-ac','1','-ar','48000','-f','s16le','pipe:1')
+        samples = array.array('h')
+        samples.frombytes(raw)
+        return samples
+
+    def rms(self, samples, start, end):
+        values = samples[round(start*48000):round(end*48000)]
+        self.assertTrue(values)
+        return math.sqrt(sum(v*v for v in values)/len(values))
+
+    def test_audio_only_delay_trim_volume_and_preview_export_parity(self):
+        for preview in (False, True):
+            with self.subTest(preview=preview):
+                project = Project([], 'Music / සිංහල', audio_clips=[AudioClip(str(self.tone),.1,.9,.5,.05,.3)])
+                output = self.root / f'audio-{preview}.mp4'
+                Renderer().render(project,output,preview=preview)
+                self.assertAlmostEqual(inspect_media(output)['duration'],1.1,delta=.06)
+                samples = self.samples(output)
+                self.assertLess(self.rms(samples,.05,.2),5)
+                self.assertGreater(self.rms(samples,.45,.65),1000)
+                self.assertLess(self.rms(samples,.45,.65),2000)
+                self.assertLess(self.rms(samples,1.08,1.1),self.rms(samples,.5,.6))
+
+    def test_music_mixes_original_audio_and_extends_video(self):
+        project = Project([Clip(str(self.red),0,.6)], audio_clips=[AudioClip(str(self.tone),0,.9,.5,0,.3),AudioClip(str(self.tone),0,.2,0,0,0)])
+        output = self.root / 'mixed.mp4'
+        Renderer().render(project,output)
+        self.assertAlmostEqual(inspect_media(output)['duration'],1.2,delta=.06)
+        samples = self.samples(output)
+        # Both original 440 Hz and added 880 Hz must be present during overlap.
+        window = samples[round(.4*48000):round(.5*48000)]
+        def energy(freq):
+            real = sum(v*math.cos(2*math.pi*freq*i/48000) for i,v in enumerate(window))
+            imag = sum(v*math.sin(2*math.pi*freq*i/48000) for i,v in enumerate(window))
+            return math.hypot(real,imag)/len(window)
+        self.assertGreater(energy(440),1000)
+        self.assertGreater(energy(880),500)
+        self.assertGreater(self.rms(samples,.85,1),1000)
+        pixels = self.ffmpeg('-ss','1','-i',str(output),'-frames:v','1','-vf','scale=1:1','-f','rawvideo','-pix_fmt','rgb24','pipe:1')
+        self.assertTrue(pixels)
+        self.assertLess(max(pixels),15)
+
+    def test_audio_ui_import_edit_save_and_undo(self):
+        from dyeditflow.ui import Window
+        from PySide6.QtCore import Qt
+        with patch('dyeditflow.ui.QTimer.singleShot'):
+            window = Window()
+        window.recovery = self.root / 'recovery.dyeproj'
+        try:
+            window.add_files([str(self.red)])
+            window.add_files([str(self.tone)], 'audio')
+            self.assertEqual(window.active_kind,'audio')
+            self.assertEqual(window.audio_clips.count(),1)
+            self.assertTrue(window.at.isEnabled())
+            window.at.setValue(.25)
+            window.end.setValue(.8)
+            window.volume.setValue(.4)
+            window.apply()
+            self.assertEqual(window.project.audio_clips[0].at,.25)
+            window.undo()
+            self.assertEqual(window.project.audio_clips[0].at,0)
+            window.redo()
+            self.assertEqual(window.project.audio_clips[0].volume,.4)
+            filename = self.root / 'saved.dyeproj'
+            with patch('dyeditflow.ui.QFileDialog.getSaveFileName',return_value=(str(filename),'')):
+                self.assertTrue(window.save())
+            self.assertEqual(Project.load(filename),window.project)
+            window.select(0)
+            self.assertEqual(window.active_kind,'video')
+            self.assertFalse(window.at.isEnabled())
+            self.assertEqual(window.audio_clips.currentRow(),-1)
+        finally:
+            window.dirty = False
+            window.close()
+
+
+if __name__ == '__main__':
+    unittest.main()

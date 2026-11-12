@@ -1,0 +1,108 @@
+from dataclasses import dataclass, asdict, field
+from pathlib import Path
+import json
+import math
+import os
+import tempfile
+
+
+@dataclass
+class Clip:
+    path: str
+    start: float = 0
+    end: float = 1
+    volume: float = 1
+    fade: float = 0
+
+    @property
+    def duration(self):
+        return self.end - self.start
+
+    def validate(self):
+        values = (self.start, self.end, self.volume, self.fade)
+        if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in values):
+            raise ValueError('Clip values must be finite numbers')
+        if self.start < 0 or self.duration <= 0 or not 0 <= self.volume <= 2 or not 0 <= self.fade <= self.duration / 2:
+            raise ValueError('Invalid trim, volume or fade')
+        if not Path(self.path).is_file():
+            raise ValueError(f'Missing media: {self.path}')
+
+
+@dataclass
+class AudioClip(Clip):
+    at: float = 0
+
+    def validate(self):
+        super().validate()
+        if not isinstance(self.at, (int, float)) or not math.isfinite(self.at) or not 0 <= self.at <= 86400:
+            raise ValueError('Audio timeline start must be between 0 and 86400 seconds')
+
+
+@dataclass
+class Project:
+    clips: list[Clip]
+    title: str = ''
+    width: int = 1280
+    height: int = 720
+    fps: int = 30
+    audio_clips: list[AudioClip] = field(default_factory=list)
+
+    @property
+    def video_duration(self):
+        return sum(c.duration for c in self.clips)
+
+    @property
+    def duration(self):
+        return max(self.video_duration, max((c.at + c.duration for c in self.audio_clips), default=0))
+
+    def validate(self):
+        if not isinstance(self.title, str) or len(self.title) > 2000:
+            raise ValueError('Invalid title')
+        if self.width not in (720, 1280, 1920) or self.height not in (720, 1080, 1280, 1920) or self.fps not in (24, 30, 60):
+            raise ValueError('Unsupported project resolution / FPS')
+        if len(self.clips) > 1000 or len(self.audio_clips) > 1000:
+            raise ValueError('Project supports at most 1000 video and 1000 audio clips')
+        for clip in self.clips + self.audio_clips:
+            clip.validate()
+
+    def save(self, filename):
+        self.validate()
+        target = Path(filename).resolve()
+        if any(Path(clip.path).resolve() == target for clip in self.clips + self.audio_clips):
+            raise ValueError('Project save cannot overwrite source media')
+        data = asdict(self)
+        data['version'] = 2
+        for clip in data['clips'] + data['audio_clips']:
+            try:
+                clip['path'] = os.path.relpath(Path(clip['path']).resolve(), target.parent)
+            except ValueError:
+                pass
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, temp = tempfile.mkstemp(dir=target.parent, suffix='.tmp')
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+                json.dump(data, stream, ensure_ascii=False, indent=2)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temp, target)
+        finally:
+            Path(temp).unlink(missing_ok=True)
+
+    @classmethod
+    def load(cls, filename):
+        source = Path(filename).resolve()
+        if source.stat().st_size > 10_000_000:
+            raise ValueError('Project file too large')
+        data = json.loads(source.read_text(encoding='utf-8'))
+        version = data.pop('version', None)
+        if version not in (1, 2):
+            raise ValueError('Unsupported project version')
+        clips = data.pop('clips')
+        audio = data.pop('audio_clips', []) if version == 2 else []
+        if not isinstance(clips, list) or len(clips) > 1000 or not isinstance(audio, list) or len(audio) > 1000:
+            raise ValueError('Invalid clip list')
+        for item in clips + audio:
+            item['path'] = str((source.parent / item['path']).resolve())
+        project = cls(clips=[Clip(**item) for item in clips], audio_clips=[AudioClip(**item) for item in audio], **data)
+        project.validate()
+        return project

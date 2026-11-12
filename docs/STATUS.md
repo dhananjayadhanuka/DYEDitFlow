@@ -1,0 +1,32 @@
+# Status
+
+Implementation requested in chat on 2026-11-11. Starting workspace was empty.
+
+Initial feasibility prototype is in progress. No v1 claim, installer, GitHub repository or upload.
+
+Architecture: PySide6 UI and Qt audio/video playback of an FFmpeg-rendered preview. The same renderer normalizes trimmed clips, audio and fades and concatenates them for preview/export. Unicode titles are painted by Qt to a transparent overlay. This proves only a sequential render architecture; it does not establish interactive multitrack feasibility.
+
+## Actual checks, 2026-11-11
+
+- Windows execution environment: Python 3.14.3; source workspace initially empty.
+- `python -m compileall -q dyeditflow`: passed before final documentation updates.
+- `python -m unittest discover -s tests -v`: 4 model tests passed; 2 render integration tests skipped because dependencies were unavailable. Checks cover Unicode project round-trip, relative paths, source preservation, invalid trim/nonfinite input, missing media, unknown schema, and preservation of an existing save on validation failure.
+- Fixed canonical-path handling after a test exposed a Windows short/long directory alias mismatch.
+- Dependency install attempted in `.venv`: PySide6 6.10.1 and imageio-ffmpeg 0.6.0. Initial sandbox socket access failed; elevated retry reached package downloads. Download remained incomplete after several minutes on the available connection and was interrupted. No successful runtime installation is claimed. `setup.bat` retries installation.
+- GUI launch, playback, render tests, audible sound, title shaping, export cancellation and preview/export parity: **unverified**. The integration tests are written but have not run successfully.
+- Installer, clean Windows 10/11 tests, hardware performance, distribution licensing and GitHub backup: **not performed**.
+
+## Next work
+
+Visually inspect the updated GUI and listen to playback on the user's laptop. Then prototype overlapping multi-track video preview with synchronized audio and text before expanding the full timeline. This prototype is a starting point, not the completed product described by the original brief.
+
+## Audio import and save clarification update
+
+User screenshots confirm successful dependency installation and a running native GUI. User reported that audio could not be imported and mistook the video-import dialog for saving an output.
+
+- Added a separate audio import button/list, MP3/WAV/AAC/M4A and other FFmpeg-supported audio input, trim/volume/fade, timeline start, overlapping audio mixing, and audio-only MP4. Long audio extends output with black video.
+- Project format is now v2 with audio references; v1 migrates in memory. Existing saved projects are not rewritten until saved. Source video and audio paths cannot be overwritten by project saving/export.
+- Renamed Save/Open/Export buttons to explain their purpose, added in-app import/save/export help and full saved-path status, and cleared empty clip properties and stale progress on edits.
+- `.venv\Scripts\python.exe -m unittest discover -s tests -v`: **11 tests passed, none skipped**. Real FFmpeg-generated red/blue video, 440 Hz original audio, 880 Hz WAV music and silent video were used. Tested playable H.264/AAC decoding, trim/order, preview/export dimensions and duration, both original and added frequencies in the mix, delayed audio silence/onset, volume/fade, black tail, pre-cancelled render, existing-output protection, audio UI import/edit/undo/redo/save, audio round-trip and v1 migration. Headless QApplication was used for UI logic.
+- Offscreen GUI layout snapshot generated at 1366×768; minimum width 1246 px. Offscreen font rendering displayed missing glyph boxes, so it does **not** verify native typography or Sinhala shaping. Native interactive visual/audio checks remain unverified.
+- Full v1, installers, clean-machine Windows compatibility, audible playback, actual hardware performance, and cancellation during an active encode remain unverified. Previous initial-session skipped-test notes above are historical, superseded by these executed checks.
