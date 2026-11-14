@@ -398,3 +398,31 @@ class EditingTests(unittest.TestCase):
             window.range_load.click()
             launch.assert_called_once()
             self.assertEqual(launch.call_args.args[0].project.duration,5)
+
+    def test_detach_voice_split_and_timed_text_editing_are_undoable(self):
+        window=self.window()
+        window.project=Project([Clip(str(self.source),1,5)])
+        window.refresh()
+        with patch('dyeditflow.ui.inspect_media',return_value={'audio':True}):
+            window.detach_audio()
+        self.assertTrue(window.project.clips[0].muted)
+        self.assertEqual(window.active_kind,'audio')
+        self.assertEqual((window.project.audio_clips[0].start,window.project.audio_clips[0].end),(1,5))
+        window.set_playhead(2)
+        window.split_clip()
+        self.assertEqual(len(window.project.audio_clips),2)
+        self.assertEqual(window.project.audio_clips[1].at,2)
+        with patch('dyeditflow.ui.QInputDialog.getMultiLineText',return_value=('සිංහල text',True)):
+            window.edit_timed_text(True)
+        self.assertEqual(window.project.text_clips[0].at,2)
+        self.assertEqual(window.clips.currentRow(),-1)
+        self.assertEqual(window.audio_clips.currentRow(),-1)
+        window.move_text(0,1)
+        self.assertEqual(window.project.text_clips[0].at,1)
+        window.undo()
+        self.assertEqual(window.project.text_clips[0].at,2)
+        saved=self.root/'text-voice.dyeproj'
+        window.project.save(saved)
+        self.assertEqual(Project.load(saved),window.project)
+        selected=window.project.extract_range(1,3)
+        self.assertEqual((selected.text_clips[0].at,selected.text_clips[0].end),(1,2))

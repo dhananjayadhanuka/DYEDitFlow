@@ -89,7 +89,7 @@ class Renderer:
 
     def render(self, project, destination, progress=lambda value: None, preview=False, preview_height=480):
         project.validate()
-        if not project.clips and not project.audio_clips:
+        if not project.clips and not project.audio_clips and not project.text_clips:
             raise ValueError('Add at least one clip')
         target = Path(destination).resolve()
         if target.exists():
@@ -164,7 +164,8 @@ class Renderer:
             if extend > 0:
                 filters.append(f'[0:v:0]tpad=stop_mode=add:stop_duration={extend}[extended]')
                 video_label = 'extended'
-            if project.title:
+            titles=([(project.title,0,project.duration)] if project.title else [])+[(t.text,t.at,t.end) for t in project.text_clips]
+            for title_index,(title_text,title_start,title_end) in enumerate(titles):
                 # Qt paints Unicode text, preserving Sinhala shaping without filter escaping.
                 from PySide6.QtGui import QImage, QPainter, QColor, QFont
                 from PySide6.QtCore import Qt, QRect
@@ -175,15 +176,18 @@ class Renderer:
                 painter.setFont(QFont('Nirmala UI', max(14, height // 22)))
                 painter.fillRect(0, height * 3 // 4, width, height // 4, QColor(0, 0, 0, 140))
                 painter.setPen(QColor('white'))
-                painter.drawText(QRect(20, height * 3 // 4, width-40, height // 4), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, project.title)
+                painter.drawText(QRect(20, height * 3 // 4, width-40, height // 4), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, title_text)
                 painter.end()
-                overlay.save(str(work / 'title.png'))
-                args += ['-i', str(work / 'title.png')]
-                filters.append(f'[{video_label}][{next_input}:v:0]overlay=0:0[vtitle]')
-                video_label = 'vtitle'
+                title_path=work/f'title-{title_index}.png'
+                overlay.save(str(title_path))
+                args += ['-i', str(title_path)]
+                label=f'vtitle{title_index}'
+                filters.append(f"[{video_label}][{next_input}:v:0]overlay=0:0:enable='gte(t,{title_start})*lt(t,{title_end})'[{label}]")
+                video_label = label
+                next_input+=1
             if filters:
                 args += ['-filter_complex', ';'.join(filters)]
-            args += ['-map', f'[{video_label}]' if video_label in ('extended', 'vtitle') else video_label]
+            args += ['-map', f'[{video_label}]' if video_label=='extended' or video_label.startswith('vtitle') else video_label]
             args += ['-map', '[amixed]' if project.audio_clips else ('0:a:0' if project.clips else '1:a:0')]
             args += ['-c:v', 'libx264', '-preset', 'ultrafast' if preview else 'veryfast', '-crf', '25' if preview else '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-t', str(project.duration)]
             staged = work / 'output.mp4'

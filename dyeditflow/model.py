@@ -42,6 +42,23 @@ class AudioClip(Clip):
 
 
 @dataclass
+class TextClip:
+    text: str
+    at: float
+    end: float
+
+    @property
+    def duration(self):
+        return self.end-self.at
+
+    def validate(self):
+        if not isinstance(self.text,str) or not self.text.strip() or len(self.text)>2000:
+            raise ValueError('Text must contain 1 to 2000 characters')
+        if not all(isinstance(v,(int,float)) and math.isfinite(v) for v in (self.at,self.end)) or not 0<=self.at<self.end<=86400:
+            raise ValueError('Text start/end must form a positive interval within 24 hours')
+
+
+@dataclass
 class Project:
     clips: list[Clip]
     title: str = ''
@@ -49,6 +66,7 @@ class Project:
     height: int = 720
     fps: int = 30
     audio_clips: list[AudioClip] = field(default_factory=list)
+    text_clips: list[TextClip] = field(default_factory=list)
 
     @property
     def video_duration(self):
@@ -56,7 +74,7 @@ class Project:
 
     @property
     def duration(self):
-        return max(self.video_duration, max((c.at + c.duration for c in self.audio_clips), default=0))
+        return max(self.video_duration, max((c.at + c.duration for c in self.audio_clips+self.text_clips), default=0))
 
     def validate(self):
         if not isinstance(self.title, str) or len(self.title) > 2000:
@@ -67,6 +85,21 @@ class Project:
             raise ValueError('Project supports at most 1000 video and 1000 audio clips')
         for clip in self.clips + self.audio_clips:
             clip.validate()
+        if len(self.text_clips)>1000:
+            raise ValueError('At most 1000 text clips are supported')
+        for text in self.text_clips:
+            text.validate()
+
+    def detach_audio(self,index):
+        video=self.clips[index]
+        at=sum(c.duration for c in self.clips[:index])
+        if any(a.path==video.path and a.start==video.start and a.end==video.end and a.at==at for a in self.audio_clips):
+            raise ValueError('This source audio already exists at this position')
+        audio=AudioClip(video.path,video.start,video.end,video.volume,video.fade,at,muted=video.muted)
+        audio.validate()
+        self.audio_clips.append(audio)
+        video.muted=True
+        return len(self.audio_clips)-1
 
     def split(self, kind, index, position):
         entries = self.audio_clips if kind == 'audio' else self.clips
@@ -92,7 +125,7 @@ class Project:
         if any(Path(clip.path).resolve() == target for clip in self.clips + self.audio_clips):
             raise ValueError('Project save cannot overwrite source media')
         data = asdict(self)
-        data['version'] = 3
+        data['version'] = 4
         for clip in data['clips'] + data['audio_clips']:
             try:
                 clip['path'] = os.path.relpath(Path(clip['path']).resolve(), target.parent)
@@ -141,6 +174,7 @@ class Project:
             if sliced:
                 audios.append(sliced)
         result=Project(videos,self.title,self.width,self.height,self.fps,audios)
+        result.text_clips=[replace(t,at=max(start,t.at)-start,end=min(end,t.end)-start) for t in self.text_clips if max(start,t.at)<min(end,t.end)]
         result.validate()
         return result
 
@@ -151,14 +185,17 @@ class Project:
             raise ValueError('Project file too large')
         data = json.loads(source.read_text(encoding='utf-8'))
         version = data.pop('version', None)
-        if version not in (1, 2, 3):
+        if version not in (1, 2, 3, 4):
             raise ValueError('Unsupported project version')
         clips = data.pop('clips')
-        audio = data.pop('audio_clips', []) if version in (2,3) else []
+        audio = data.pop('audio_clips', []) if version in (2,3,4) else []
+        texts=data.pop('text_clips',[])
+        if not isinstance(texts,list) or len(texts)>1000:
+            raise ValueError('Invalid text clip list')
         if not isinstance(clips, list) or len(clips) > 1000 or not isinstance(audio, list) or len(audio) > 1000:
             raise ValueError('Invalid clip list')
         for item in clips + audio:
             item['path'] = str((source.parent / item['path']).resolve())
-        project = cls(clips=[Clip(**item) for item in clips], audio_clips=[AudioClip(**item) for item in audio], **data)
+        project = cls(clips=[Clip(**item) for item in clips], audio_clips=[AudioClip(**item) for item in audio], text_clips=[TextClip(**item) for item in texts], **data)
         project.validate()
         return project

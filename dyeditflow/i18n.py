@@ -1,5 +1,12 @@
 """Static UI translations; user-authored titles and filenames are never translated."""
 TEXT = {
+ 'Separate source audio': ('Separate source audio','මුල් හඬ වෙනම වෙන් කරන්න'),
+ 'Timed text clips': ('Timed text clips','වේලාවට පෙන්වන Text clips'),
+ 'Text starts at': ('Text starts at','Text ආරම්භය'),
+ 'Text ends at': ('Text ends at','Text අවසානය'),
+ 'Add timed text': ('Add timed text','වේලාවට Text එකතු කරන්න'),
+ 'Edit text / apply timing': ('Edit text / apply timing','Text / වේලාව වෙනස් කරන්න'),
+ 'Delete selected text': ('Delete selected text','තෝරාගත් Text මකන්න'),
  'Load selected area': ('Load selected area','හරි — තෝරාගත් කොටස Load කරන්න'),
  'Select range': ('Select area (drag)','අවශ්‍ය කොටස ඇද තෝරන්න'),
  'In': ('In','ආරම්භය'), 'Out': ('Out','අවසානය'),

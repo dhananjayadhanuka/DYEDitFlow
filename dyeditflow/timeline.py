@@ -11,6 +11,7 @@ class Timeline(QWidget):
     seeked = Signal(float)
     audio_moved = Signal(int, float)
     video_moved = Signal(int, int)
+    text_moved = Signal(int,float)
     files_dropped = Signal(list, float)
     range_changed = Signal(float, float)
     range_finished = Signal()
@@ -42,7 +43,7 @@ class Timeline(QWidget):
 
     def resize_content(self):
         duration = self.project.duration if self.project else 0
-        self.setFixedSize(min(16_000_000, max(700, math.ceil(duration*self.pixels_per_second)+self.margin+60)), self.ruler+self.lane*(1+max(1,len(self.project.audio_clips)) if self.project else 2)+8)
+        self.setFixedSize(min(16_000_000, max(700, math.ceil(duration*self.pixels_per_second)+self.margin+60)), self.ruler+self.lane*(1+max(1,len(self.project.audio_clips))+len(self.project.text_clips) if self.project else 2)+8)
         self.update()
 
     def set_zoom(self, value):
@@ -76,6 +77,9 @@ class Timeline(QWidget):
             at += clip.duration
         for i, clip in enumerate(self.project.audio_clips):
             yield 'audio', i, QRectF(self.margin+clip.at*self.pixels_per_second, self.ruler+(i+1)*self.lane+3, max(2, clip.duration*self.pixels_per_second-2), self.lane-6)
+        for i, clip in enumerate(self.project.text_clips):
+            lane=1+max(1,len(self.project.audio_clips))+i
+            yield 'text',i,QRectF(self.margin+clip.at*self.pixels_per_second,self.ruler+lane*self.lane+3,max(2,clip.duration*self.pixels_per_second-2),self.lane-6)
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -88,6 +92,8 @@ class Timeline(QWidget):
             painter.drawText(8, self.ruler+(i+1)*self.lane+25, f'AUDIO {i+1}')
         if not self.project.audio_clips:
             painter.drawText(8,self.ruler+self.lane+25,'AUDIO')
+        for i in range(len(self.project.text_clips)):
+            painter.drawText(8,self.ruler+(1+max(1,len(self.project.audio_clips))+i)*self.lane+25,f'TEXT {i+1}')
         step = next((s for s in (.1,.2,.5,1,2,5,10,30,60,120,300,600,1800,3600) if s*self.pixels_per_second >= 65), 3600)
         first = max(0, math.floor(self.seconds(event.rect().left())/step))
         last = math.ceil(self.seconds(event.rect().right())/step)
@@ -101,15 +107,16 @@ class Timeline(QWidget):
         for kind, index, rect in self.rectangles():
             if not rect.intersects(QRectF(event.rect())):
                 continue
-            color = '#326a9c' if kind == 'video' else '#216f65'
+            color = {'video':'#326a9c','audio':'#216f65','text':'#70559d'}[kind]
             painter.setBrush(QColor(color))
             painter.setPen(QPen(QColor('#ffc66d' if self.selection==(kind,index) else color),2))
             painter.drawRoundedRect(rect,4,4)
-            clip = (self.project.clips if kind=='video' else self.project.audio_clips)[index]
+            clip = {'video':self.project.clips,'audio':self.project.audio_clips,'text':self.project.text_clips}[kind][index]
             painter.save()
             painter.setClipRect(rect.adjusted(4,0,-4,0))
             painter.setPen(QColor('white'))
-            painter.drawText(rect.adjusted(6,0,-4,0),Qt.AlignmentFlag.AlignVCenter,('[M] ' if clip.muted else '')+Path(clip.path).name)
+            label=clip.text if kind=='text' else ('[M] ' if clip.muted else '')+Path(clip.path).name
+            painter.drawText(rect.adjusted(6,0,-4,0),Qt.AlignmentFlag.AlignVCenter,label)
             painter.restore()
         x = int(self.margin+self.position*self.pixels_per_second)
         if self.selection_range:
@@ -148,7 +155,8 @@ class Timeline(QWidget):
                 if rect.contains(point):
                     self.selection = (kind,index)
                     self.selected.emit(kind,index)
-                    self.drag = (kind,index,point.x(),self.project.audio_clips[index].at if kind=='audio' else 0)
+                    at=({'audio':self.project.audio_clips,'text':self.project.text_clips}[kind][index].at if kind!='video' else 0)
+                    self.drag = (kind,index,point.x(),at)
                     self.update()
                     return
         self.scrubbing = True
@@ -188,9 +196,9 @@ class Timeline(QWidget):
         if abs(delta) < 5:
             self.seeked.emit(min(self.project.duration,self.seconds(event.position().x())))
             return
-        if kind=='audio':
+        if kind in ('audio','text'):
             value = max(0,min(86400,round((at+delta/self.pixels_per_second)*self.project.fps)/self.project.fps))
-            self.audio_moved.emit(index,value)
+            (self.audio_moved if kind=='audio' else self.text_moved).emit(index,value)
         else:
             at = self.seconds(event.position().x())
             cursor = 0

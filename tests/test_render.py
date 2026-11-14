@@ -203,6 +203,26 @@ class RenderTests(unittest.TestCase):
             cancelled.export(selected)
         self.assertFalse(selected[0][1].exists())
 
+    def test_detached_audio_preserves_sound_and_text_is_visible_only_in_its_interval(self):
+        from dyeditflow.model import TextClip
+        project=Project([Clip(str(self.red),0,1)])
+        baseline=self.root/'before.mp4'
+        Renderer().render(project,baseline)
+        before=self.rms(self.samples(baseline),.2,.7)
+        project.detach_audio(0)
+        project.text_clips=[TextClip('TEST',.3,.6)]
+        output=self.root/'detached-text.mp4'
+        Renderer().render(project,output)
+        after=self.rms(self.samples(output),.2,.7)
+        self.assertAlmostEqual(after/before,1,delta=.15)
+        levels=[]
+        for position in ('0.1','0.4','0.8'):
+            pixels=self.ffmpeg('-ss',position,'-i',str(output),'-frames:v','1','-vf','crop=32:32:0:600','-f','rawvideo','-pix_fmt','rgb24','pipe:1')
+            levels.append(sum(pixels[0::3])/len(pixels[0::3]))
+        self.assertGreater(levels[0],220)
+        self.assertLess(levels[1],180)
+        self.assertGreater(levels[2],220)
+
     def test_muted_audio_and_video_export_silence_without_removing_picture(self):
         project=Project([Clip(str(self.red),0,.8,muted=True)], audio_clips=[AudioClip(str(self.tone),0,.8,muted=True)])
         output=self.root/'muted.mp4'

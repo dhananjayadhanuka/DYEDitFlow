@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
     QLineEdit, QComboBox, QFileDialog, QMessageBox, QSplitter, QProgressBar,
     QSlider, QGroupBox, QScrollArea, QCheckBox, QInputDialog)
 
-from .model import Clip, AudioClip, Project
+from .model import Clip, AudioClip, TextClip, Project
 from .engine import Renderer, inspect_media, Cancelled
 from .cache import PreviewCache
 from .timeline import Timeline
@@ -138,6 +138,9 @@ class Window(QMainWindow):
         self.video_import.clicked.connect(self.import_files)
         self.buttons.append((self.video_import,'Video එකතු කරන්න','Import video'))
         left.addWidget(self.video_import)
+        detach=QPushButton('Separate source audio')
+        detach.clicked.connect(self.detach_audio)
+        left.addWidget(detach)
         self.clips = QListWidget()
         self.clips.currentRowChanged.connect(self.select)
         left.addWidget(self.clips)
@@ -254,6 +257,25 @@ class Window(QMainWindow):
         remove_text.clicked.connect(self.remove_text)
         text_buttons.addWidget(remove_text)
         form.addRow(text_buttons)
+        timed=QGroupBox('Timed text clips')
+        timed_form=QFormLayout(timed)
+        self.text_list=QListWidget()
+        self.text_list.setMaximumHeight(100)
+        self.text_list.currentRowChanged.connect(self.select_text)
+        timed_form.addRow(self.text_list)
+        self.text_start=QDoubleSpinBox()
+        self.text_end=QDoubleSpinBox()
+        for spin in (self.text_start,self.text_end):
+            spin.setRange(0,86400)
+            spin.setDecimals(3)
+            spin.setSuffix(' s')
+        timed_form.addRow('Text starts at',self.text_start)
+        timed_form.addRow('Text ends at',self.text_end)
+        for label,callback in [('Add timed text',lambda:self.edit_timed_text(True)),('Edit text / apply timing',lambda:self.edit_timed_text(False)),('Delete selected text',self.delete_text)]:
+            button=QPushButton(label)
+            button.clicked.connect(callback)
+            timed_form.addRow(button)
+        form.addRow(timed)
         self.preset = QComboBox()
         self.preset.addItems(['720p • 16:9', '1080p • 16:9', 'Shorts • 9:16'])
         self.preset.currentIndexChanged.connect(self.change_preset)
@@ -297,6 +319,7 @@ class Window(QMainWindow):
         self.timeline.audio_moved.connect(self.move_audio)
         self.timeline.video_moved.connect(self.reorder_video)
         self.timeline.files_dropped.connect(self.timeline_drop)
+        self.timeline.text_moved.connect(self.move_text)
         self.timeline.range_changed.connect(self.set_range)
         self.timeline.range_finished.connect(self.range_finished)
         self.zoom.valueChanged.connect(self.timeline.set_zoom)
@@ -541,6 +564,10 @@ class Window(QMainWindow):
             self.seek.setValue(round(position*1000))
 
     def timeline_select(self, kind, row):
+        if kind=='text':
+            self.text_list.setCurrentRow(row)
+            self.select_text(row)
+            return
         self.active_kind = kind
         self.active_list().setCurrentRow(row)
         self.activate(kind,row)
@@ -597,6 +624,13 @@ class Window(QMainWindow):
         self.active_list().setCurrentRow(selected)
         self.clips.blockSignals(False)
         self.audio_clips.blockSignals(False)
+        text_row=self.text_list.currentRow()
+        self.text_list.blockSignals(True)
+        self.text_list.clear()
+        for text in self.project.text_clips:
+            self.text_list.addItem(f'{text.at:.2f}–{text.end:.2f} s • {text.text[:40]}')
+        self.text_list.setCurrentRow(min(text_row,len(self.project.text_clips)-1))
+        self.text_list.blockSignals(False)
         self.load_properties(selected)
         self.timecode.setMaximum(self.project.duration)
         self.timeline.set_project(self.project,(self.active_kind,selected))
@@ -630,6 +664,8 @@ class Window(QMainWindow):
         self.timeline.update()
 
     def load_properties(self, row):
+        for widget in (self.start,self.end,self.volume,self.fade):
+            widget.setEnabled(True)
         self.at.setEnabled(self.active_kind == 'audio')
         self.mute.blockSignals(True)
         self.mute.setEnabled(0<=row<len(self.active_entries()))
@@ -720,6 +756,84 @@ class Window(QMainWindow):
         self.checkpoint()
         self.active_entries()[row].muted=checked
         self.refresh(row)
+
+    def detach_audio(self):
+        row=self.clips.currentRow()
+        if row<0 or self.job:
+            self.error(self.t('Select a video clip first','මුලින් Video clip එකක් තෝරන්න'))
+            return
+        try:
+            if not inspect_media(self.project.clips[row].path)['audio']:
+                raise ValueError('This video has no source audio')
+            candidate=deepcopy(self.project)
+            index=candidate.detach_audio(row)
+            self.checkpoint()
+            self.project=candidate
+            self.active_kind='audio'
+            self.refresh(index)
+        except Exception as error:
+            self.error(error)
+
+    def select_text(self,row):
+        if 0<=row<len(self.project.text_clips):
+            for listing in (self.clips,self.audio_clips):
+                listing.blockSignals(True)
+                listing.setCurrentRow(-1)
+                listing.blockSignals(False)
+            for widget in (self.start,self.end,self.volume,self.fade,self.at,self.mute):
+                widget.setEnabled(False)
+            text=self.project.text_clips[row]
+            self.text_start.setValue(text.at)
+            self.text_end.setValue(text.end)
+            self.timeline.selection=('text',row)
+            self.timeline.update()
+
+    def edit_timed_text(self,add):
+        if self.job:
+            return
+        row=self.text_list.currentRow()
+        if not add and row<0:
+            return
+        existing='' if add else self.project.text_clips[row].text
+        text,ok=QInputDialog.getMultiLineText(self,self.t('Timed text','වේලාවට පෙන්වන Text'),self.t('Enter Sinhala or English text:','සිංහල හෝ English text එක දාන්න:'),existing)
+        if not ok:
+            return
+        at=self.cursor if add else self.text_start.value()
+        end=at+3 if add else self.text_end.value()
+        clip=TextClip(text,at,end)
+        try:
+            clip.validate()
+            self.checkpoint()
+            if add:
+                self.project.text_clips.append(clip)
+                row=len(self.project.text_clips)-1
+            else:
+                self.project.text_clips[row]=clip
+            self.refresh(self.active_list().currentRow())
+            self.text_list.setCurrentRow(row)
+            self.select_text(row)
+        except ValueError as error:
+            self.error(error)
+
+    def delete_text(self):
+        row=self.text_list.currentRow()
+        if row>=0 and not self.job:
+            self.checkpoint()
+            self.project.text_clips.pop(row)
+            self.refresh(self.active_list().currentRow())
+
+    def move_text(self,row,at):
+        if self.job:
+            return
+        clip=self.project.text_clips[row]
+        end=at+clip.duration
+        if end>86400:
+            return
+        self.checkpoint()
+        clip.at,clip.end=at,end
+        self.refresh(self.active_list().currentRow())
+        self.text_list.setCurrentRow(row)
+        self.select_text(row)
 
     def add_text(self):
         if self.job:
@@ -844,7 +958,7 @@ class Window(QMainWindow):
             return False
 
     def autosave(self):
-        if self.dirty and (self.project.clips or self.project.audio_clips) and not self.job:
+        if self.dirty and (self.project.clips or self.project.audio_clips or self.project.text_clips) and not self.job:
             try:
                 self.project.save(self.recovery)
             except Exception as error:
@@ -872,7 +986,7 @@ class Window(QMainWindow):
     def export(self):
         if self.job:
             return
-        if not self.project.clips and not self.project.audio_clips:
+        if not self.project.clips and not self.project.audio_clips and not self.project.text_clips:
             self.error('Import a video or audio file first / මුලින් Video හෝ Audio එකතු කරන්න')
             return
         path, _ = QFileDialog.getSaveFileName(self, 'Export MP4 — choose a new filename', str(Path.home() / 'Videos' / 'DYEDitFlow.mp4'), 'MP4 (*.mp4)')
@@ -955,7 +1069,7 @@ class Window(QMainWindow):
             self.error(error)
 
     def start_render(self, path, preview):
-        if not self.project.clips and not self.project.audio_clips:
+        if not self.project.clips and not self.project.audio_clips and not self.project.text_clips:
             self.error('Import video or audio first / මුලින් Video හෝ Audio එකතු කරන්න')
             return
         self.change_title()
