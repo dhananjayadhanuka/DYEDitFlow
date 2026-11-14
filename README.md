@@ -8,6 +8,8 @@ Requires 64-bit Python and the dependencies below for development. After setup, 
 
 On this computer, dependencies are now installed. Close/reopen the app using `run.bat` after source updates; setup does not need to be repeated. On a new development machine, run `setup.bat` first.
 
+The app starts in **English** on every launch. Select **Sinhala** from the language control when needed.
+
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
@@ -27,6 +29,12 @@ python -m venv .venv
 ### Save split sections as separate videos
 
 Import a long video, move the yellow playhead to each cut and use **Split / Ctrl+B**. Then use **Export selected clip** for one selected video row, or **Export all clips separately** for all video clips. Choose an existing output folder. Files are named `source_part_001.mp4`, `source_part_002.mp4`, etc. Each is a standalone H.264/AAC MP4 with that clip's trim, source audio/mute/volume/fades and global title. Added music tracks are not included by these standalone-clip actions; use the main Export video button for the complete mix. Existing part files are preserved; choose a different folder if filenames already exist. Cancellation stops further parts and retains successfully completed files, which are listed in the message. Originals remain unchanged.
+
+### Select and export just the wanted area
+
+Enable **Select range**, then drag over the timeline from the desired start to end (either direction works). A teal overlay highlights the selected interval. Drag its handles on the ruler to refine it, or type exact **In / Out** times. The playhead/preview follows the dragged edge. **Export range** saves just that area to a new MP4 without changing the original timeline or media; no preliminary Split is required. Repeat to extract other areas of a long video. **Clear range** removes the highlight. Disable Select range to return to clip dragging/playhead navigation.
+
+Unlike standalone clip exports, range export includes overlapping added music, rebased to the selected interval, and the global title. Ranges may cross video clip boundaries but must stay within the video timeline and cover at least one project frame. If a range edge cuts through a clip with an applied fade, remove that fade first; the app reports this instead of changing the fade timing silently. Selection is temporary UI state and is not stored in .dyeproj. The Properties panel scrolls to keep the controls reachable on smaller laptop screens.
 
 **Import opens an existing file.** It cannot save a new video by typing a new name. **Save project** stores editing decisions; **Export video (MP4)** creates the playable/shareable video. The saved project path appears in the status bar. Projects saved by this version use schema v3 with persistent clip mute; v1/v2 projects still open with missing mute flags defaulting to false. Older app versions cannot open v3. Selecting English translates app-owned controls, hints and messages; filenames and authored Sinhala text are preserved. Sinhala mode still retains English technical terms and some system dialogs.
 

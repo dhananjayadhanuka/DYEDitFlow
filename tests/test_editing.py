@@ -306,3 +306,30 @@ class EditingTests(unittest.TestCase):
             self.assertEqual(window.timeline.position,35)
         finally:
             window.player=original
+
+    def test_range_drag_handles_default_english_and_export_wiring(self):
+        window=self.window()
+        self.assertEqual(window.language,'en')
+        self.assertEqual(window.lang.currentText(),'English')
+        window.project=Project([Clip(str(self.source),0,10)])
+        window.refresh()
+        window.range_mode.setChecked(True)
+        QTest.mousePress(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(200,45))
+        QTest.mouseRelease(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(350,45))
+        self.assertEqual((window.range_start.value(),window.range_end.value()),(2,5))
+        self.assertEqual(window.timeline.selection_range,(2,5))
+        window.range_mode.setChecked(False)
+        # Ruler handles remain adjustable without moving clips.
+        QTest.mousePress(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(350,8))
+        QTest.mouseRelease(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(400,8))
+        self.assertEqual(window.range_end.value(),6)
+        self.assertEqual(len(window.project.clips),1)
+        target=str(self.root/'range.mp4')
+        with patch('dyeditflow.ui.QFileDialog.getSaveFileName',return_value=(target,'')),patch.object(window,'launch_job') as launch:
+            window.export_range()
+            job=launch.call_args.args[0]
+            self.assertEqual(job.project.clips[0].start,2)
+            self.assertEqual(job.project.clips[0].end,6)
+            self.assertEqual(job.target,target)
+        window.lang.setCurrentIndex(0)
+        self.assertNotEqual(window.range_mode.text(),'Select range')

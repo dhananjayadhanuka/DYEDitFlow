@@ -109,6 +109,41 @@ class Project:
         finally:
             Path(temp).unlink(missing_ok=True)
 
+    def extract_range(self, start, end):
+        """Build a non-destructive, rebased project for a video time interval."""
+        self.validate()
+        if not all(isinstance(v,(int,float)) and math.isfinite(v) for v in (start,end)):
+            raise ValueError('Choose a valid start and end')
+        start=round(start*self.fps)/self.fps
+        end=round(end*self.fps)/self.fps
+        if start<0 or end>self.video_duration+1e-8 or end-start<1/self.fps-1e-8:
+            raise ValueError('Select at least one frame within the video timeline')
+        videos,audios=[],[]
+        cursor=0
+        def slice_clip(clip,at):
+            left,right=max(start,at),min(end,at+clip.duration)
+            if right-left<1e-8:
+                return None
+            partial=left>at+1e-8 or right<at+clip.duration-1e-8
+            if partial and clip.fade:
+                raise ValueError('Remove fades on clips cut by the range edges, then export the range')
+            sliced=replace(clip,start=clip.start+left-at,end=clip.start+right-at)
+            if isinstance(sliced,AudioClip):
+                sliced.at=left-start
+            return sliced
+        for clip in self.clips:
+            sliced=slice_clip(clip,cursor)
+            if sliced:
+                videos.append(sliced)
+            cursor+=clip.duration
+        for clip in self.audio_clips:
+            sliced=slice_clip(clip,clip.at)
+            if sliced:
+                audios.append(sliced)
+        result=Project(videos,self.title,self.width,self.height,self.fps,audios)
+        result.validate()
+        return result
+
     @classmethod
     def load(cls, filename):
         source = Path(filename).resolve()

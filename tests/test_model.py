@@ -71,6 +71,20 @@ class ModelTests(unittest.TestCase):
             Project([], audio_clips=[AudioClip(str(self.media), 0, 1)]).save(self.media)
         self.assertEqual(self.media.read_bytes(), b'source is preserved')
 
+    def test_extract_range_spans_clips_and_rebases_trimmed_music_without_mutation(self):
+        project=Project([Clip(str(self.media),0,2),Clip(str(self.media),4,6),Clip(str(self.media),8,10)],'Title',audio_clips=[AudioClip(str(self.media),1,5,.5,0,.5,muted=True)])
+        before=repr(project)
+        selected=project.extract_range(1,5)
+        self.assertEqual([(c.start,c.end) for c in selected.clips],[(1,2),(4,6),(8,9)])
+        self.assertEqual(selected.duration,4)
+        music=selected.audio_clips[0]
+        self.assertEqual((music.start,music.end,music.at,music.muted),(1.5,5,0,True))
+        self.assertEqual(selected.title,'Title')
+        self.assertEqual(repr(project),before)
+        for start,end in [(2,2),(-1,2),(0,7),(float('nan'),3)]:
+            with self.assertRaises(ValueError):
+                project.extract_range(start,end)
+
 
 if __name__ == '__main__':
     unittest.main()

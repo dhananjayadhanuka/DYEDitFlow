@@ -12,6 +12,7 @@ class Timeline(QWidget):
     audio_moved = Signal(int, float)
     video_moved = Signal(int, int)
     files_dropped = Signal(list, float)
+    range_changed = Signal(float, float)
     margin = 100
     ruler = 28
     lane = 42
@@ -25,6 +26,9 @@ class Timeline(QWidget):
         self.drag = None
         self.scrubbing = False
         self.last_scrub = None
+        self.select_range=False
+        self.selection_range=None
+        self.range_anchor=None
         self.setAcceptDrops(True)
         self.setMouseTracking(True)
         self.setToolTip('Click ruler to seek. Drag video clips to reorder; drag audio horizontally to move. Ctrl+B splits at the playhead.')
@@ -50,6 +54,18 @@ class Timeline(QWidget):
 
     def seconds(self, x):
         return max(0, (x-self.margin)/self.pixels_per_second)
+
+    def set_range(self, start, end):
+        self.selection_range=(start,end) if end>start else None
+        self.update()
+
+    def drag_range(self,x):
+        value=min(self.project.video_duration,self.seconds(x))
+        start,end=sorted((self.range_anchor,value))
+        self.selection_range=(start,end)
+        self.range_changed.emit(start,end)
+        self.seeked.emit(value)
+        self.update()
 
     def rectangles(self):
         if not self.project:
@@ -96,6 +112,15 @@ class Timeline(QWidget):
             painter.drawText(rect.adjusted(6,0,-4,0),Qt.AlignmentFlag.AlignVCenter,('[M] ' if clip.muted else '')+Path(clip.path).name)
             painter.restore()
         x = int(self.margin+self.position*self.pixels_per_second)
+        if self.selection_range:
+            start,end=self.selection_range
+            left=self.margin+start*self.pixels_per_second
+            right=self.margin+end*self.pixels_per_second
+            painter.fillRect(QRectF(left,0,right-left,self.height()),QColor(66,196,194,55))
+            painter.setPen(QPen(QColor('#45e0d0'),3))
+            for edge in (left,right):
+                painter.drawLine(int(edge),0,int(edge),self.height())
+                painter.fillRect(QRectF(edge-4,0,8,12),QColor('#45e0d0'))
         painter.setPen(QPen(QColor('#ffcb70'),2))
         painter.drawLine(x,0,x,self.height())
 
@@ -103,6 +128,16 @@ class Timeline(QWidget):
         if event.button()!=Qt.MouseButton.LeftButton or not self.project:
             return
         point = event.position()
+        if self.selection_range and point.y()<=self.ruler:
+            start,end=self.selection_range
+            for edge,anchor in ((start,end),(end,start)):
+                if abs(point.x()-(self.margin+edge*self.pixels_per_second))<=6:
+                    self.range_anchor=anchor
+                    return
+        if self.select_range:
+            self.range_anchor=min(self.project.video_duration,self.seconds(point.x()))
+            self.drag_range(point.x())
+            return
         if abs(point.x()-(self.margin+self.position*self.pixels_per_second))<=7:
             self.scrubbing=True
             self.last_scrub=None
@@ -127,13 +162,19 @@ class Timeline(QWidget):
             self.seeked.emit(value)
 
     def mouseMoveEvent(self, event):
-        if self.scrubbing and self.project:
+        if self.range_anchor is not None:
+            self.drag_range(event.position().x())
+        elif self.scrubbing and self.project:
             self.scrub_to(event.position().x())
         else:
             near=abs(event.position().x()-(self.margin+self.position*self.pixels_per_second))<=7
             self.setCursor(Qt.CursorShape.SizeHorCursor if near else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, event):
+        if self.range_anchor is not None:
+            self.drag_range(event.position().x())
+            self.range_anchor=None
+            return
         if self.scrubbing:
             self.scrubbing = False
             self.scrub_to(event.position().x())

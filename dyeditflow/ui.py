@@ -81,7 +81,7 @@ class Window(QMainWindow):
         self.dirty = False
         self.undo_stack, self.redo_stack = [], []
         self.job = None
-        self.language = 'si'
+        self.language = 'en'
         self.loading = False
         self.active_kind = 'video'
         self.cache = tempfile.TemporaryDirectory(prefix='dyedit-preview-')
@@ -114,6 +114,7 @@ class Window(QMainWindow):
             top.addWidget(button)
         self.lang = QComboBox()
         self.lang.addItems(['සිංහල', 'English'])
+        self.lang.setCurrentIndex(1)
         self.lang.currentIndexChanged.connect(self.translate)
         top.addWidget(self.lang)
         self.theme = QComboBox()
@@ -255,7 +256,11 @@ class Window(QMainWindow):
         self.info = QLabel('')
         self.info.setWordWrap(True)
         form.addRow(self.info)
-        split.addWidget(properties)
+        properties_scroll=QScrollArea()
+        properties_scroll.setWidgetResizable(True)
+        properties_scroll.setWidget(properties)
+        properties_scroll.setMinimumWidth(270)
+        split.addWidget(properties_scroll)
         split.setSizes([280, 580, 290])
         self.editor = split
         edit_bar = QHBoxLayout()
@@ -282,12 +287,37 @@ class Window(QMainWindow):
         self.timeline.audio_moved.connect(self.move_audio)
         self.timeline.video_moved.connect(self.reorder_video)
         self.timeline.files_dropped.connect(self.timeline_drop)
+        self.timeline.range_changed.connect(self.set_range)
         self.zoom.valueChanged.connect(self.timeline.set_zoom)
         self.timeline_scroll = QScrollArea()
         self.timeline_scroll.setWidget(self.timeline)
         self.timeline_scroll.setMinimumHeight(110)
         self.timeline_scroll.setMaximumHeight(230)
         layout.addWidget(self.timeline_scroll)
+        self.range_tools=QWidget()
+        range_bar=QHBoxLayout(self.range_tools)
+        range_bar.setContentsMargins(0,0,0,0)
+        self.range_mode=QCheckBox('Select range')
+        self.range_mode.toggled.connect(lambda checked:setattr(self.timeline,'select_range',checked))
+        range_bar.addWidget(self.range_mode)
+        self.range_start=QDoubleSpinBox()
+        self.range_end=QDoubleSpinBox()
+        for label,spin in [('In',self.range_start),('Out',self.range_end)]:
+            spin.setDecimals(3)
+            spin.setSuffix(' s')
+            spin.valueChanged.connect(self.range_values_changed)
+            range_bar.addWidget(QLabel(label))
+            range_bar.addWidget(spin)
+        self.range_info=QLabel('')
+        range_bar.addWidget(self.range_info)
+        range_bar.addStretch()
+        self.range_export=QPushButton('Export range')
+        self.range_export.clicked.connect(self.export_range)
+        range_bar.addWidget(self.range_export)
+        clear_range=QPushButton('Clear range')
+        clear_range.clicked.connect(lambda:self.set_range(0,0))
+        range_bar.addWidget(clear_range)
+        layout.addWidget(self.range_tools)
         bottom = QHBoxLayout()
         self.progress = QProgressBar()
         bottom.addWidget(self.progress)
@@ -347,6 +377,7 @@ class Window(QMainWindow):
         self.title.setPlaceholderText(self.t('Sinhala or English title','සිංහල හෝ English මාතෘකාව'))
         self.update_preview_label()
         self.statusBar().clearMessage()
+        self.range_values_changed()
         self.notice.setText('මුල් prototype එක • Video clips අනුපිළිවෙළට trim කර, preview සහ export කරන්න.' if self.language == 'si' else 'Development prototype • Sequential video trimming, rendered preview and export.')
 
     def set_theme(self):
@@ -530,6 +561,13 @@ class Window(QMainWindow):
         self.load_properties(selected)
         self.timecode.setMaximum(self.project.duration)
         self.timeline.set_project(self.project,(self.active_kind,selected))
+        self.range_start.blockSignals(True)
+        self.range_end.blockSignals(True)
+        self.range_start.setMaximum(self.project.video_duration)
+        self.range_end.setMaximum(self.project.video_duration)
+        self.range_start.blockSignals(False)
+        self.range_end.blockSignals(False)
+        self.range_values_changed()
         self.set_playhead(self.cursor)
         self.info.setText(f'{len(self.project.clips)} video • {len(self.project.audio_clips)} audio • {self.project.duration:.2f} s\nExport: {self.project.width} × {self.project.height} / {self.project.fps} FPS')
         self.loading = False
@@ -799,6 +837,40 @@ class Window(QMainWindow):
         if path:
             self.start_render(path if path.lower().endswith('.mp4') else path+'.mp4', False)
 
+    def set_range(self, start, end):
+        start=round(start*self.project.fps)/self.project.fps
+        end=round(end*self.project.fps)/self.project.fps
+        for spin,value in ((self.range_start,start),(self.range_end,end)):
+            spin.blockSignals(True)
+            spin.setValue(value)
+            spin.blockSignals(False)
+        self.range_values_changed()
+
+    def range_values_changed(self):
+        start,end=self.range_start.value(),self.range_end.value()
+        self.timeline.set_range(start,end)
+        valid=round(end*self.project.fps)>round(start*self.project.fps)
+        self.range_export.setEnabled(valid)
+        self.range_info.setText(self.t(f'Selected: {max(0,end-start):.3f} s',f'තෝරාගත් කාලය: {max(0,end-start):.3f} s'))
+
+    def export_range(self):
+        if self.job:
+            return
+        self.change_title()
+        try:
+            selection=self.project.extract_range(self.range_start.value(),self.range_end.value())
+            path,_=QFileDialog.getSaveFileName(self,self.t('Export selected range','තෝරාගත් කොටස Export කරන්න'),'selected-range.mp4','MP4 (*.mp4)')
+            if not path:
+                return
+            if not path.lower().endswith('.mp4'):
+                path+='.mp4'
+            self.invalidate_preview()
+            job=RenderJob(selection,path,False)
+            job.completed.connect(lambda target:self.render_completed(target,False))
+            self.launch_job(job)
+        except Exception as error:
+            self.error(error)
+
     def export_parts(self, selected):
         if self.job:
             return
@@ -841,6 +913,7 @@ class Window(QMainWindow):
         self.timeline_scroll.setEnabled(False)
         self.timecode.setEnabled(False)
         self.split_button.setEnabled(False)
+        self.range_tools.setEnabled(False)
         for button, *_ in self.buttons:
             button.setEnabled(False)
         self.cancel.setEnabled(True)
@@ -880,6 +953,7 @@ class Window(QMainWindow):
         self.timeline_scroll.setEnabled(True)
         self.timecode.setEnabled(True)
         self.split_button.setEnabled(True)
+        self.range_tools.setEnabled(True)
         for button, *_ in self.buttons:
             button.setEnabled(True)
         self.cancel.setEnabled(False)

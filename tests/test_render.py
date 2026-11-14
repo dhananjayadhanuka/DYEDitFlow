@@ -214,6 +214,17 @@ class RenderTests(unittest.TestCase):
         Renderer().render(project,restored)
         self.assertGreater(self.rms(self.samples(restored),.1,.6),1000)
 
+    def test_export_selected_range_contains_correct_video_and_added_music(self):
+        project=Project([Clip(str(self.red),0,1),Clip(str(self.blue),0,1)],audio_clips=[AudioClip(str(self.tone),0,1,at=.5)])
+        selection=project.extract_range(.5,1.5)
+        target=self.root/'range.mp4'
+        Renderer().render(selection,target)
+        self.assertAlmostEqual(inspect_media(target)['duration'],1,delta=.06)
+        for position,channel in [('0.2',0),('0.8',2)]:
+            pixels=self.ffmpeg('-ss',position,'-i',str(target),'-frames:v','1','-vf','scale=1:1','-f','rawvideo','-pix_fmt','rgb24','pipe:1')
+            self.assertGreater(pixels[channel],180)
+        self.assertGreater(self.rms(self.samples(target),.7,.85),1000)
+
     def test_timeline_seek_decodes_paused_frames_across_two_real_sources(self):
         from dyeditflow.ui import Window
         from PySide6.QtMultimedia import QVideoSink, QMediaPlayer
