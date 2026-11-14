@@ -163,12 +163,61 @@ class RenderTests(unittest.TestCase):
             again.render(project,self.root/'again.mp4',preview=True,preview_height=360)
             self.assertEqual(execute.call_count,1)
         self.assertEqual(cache.hits,2)
+
         self.assertEqual(inspect_media(self.root/'again.mp4')['size'],(640,360))
         export = Renderer(cache)
         with patch.object(export,'execute',wraps=export.execute) as execute:
             export.render(project,self.root/'export.mp4')
             self.assertEqual(execute.call_count,3)
         self.assertEqual(cache.hits,2)
+
+    def test_muted_audio_and_video_export_silence_without_removing_picture(self):
+        project=Project([Clip(str(self.red),0,.8,muted=True)], audio_clips=[AudioClip(str(self.tone),0,.8,muted=True)])
+        output=self.root/'muted.mp4'
+        Renderer().render(project,output)
+        self.assertLess(self.rms(self.samples(output),.1,.6),2)
+        self.assertTrue(inspect_media(output)['video'])
+        project.audio_clips[0].muted=False
+        restored=self.root/'unmuted.mp4'
+        Renderer().render(project,restored)
+        self.assertGreater(self.rms(self.samples(restored),.1,.6),1000)
+
+    def test_timeline_seek_decodes_paused_frames_across_two_real_sources(self):
+        from dyeditflow.ui import Window
+        from PySide6.QtMultimedia import QVideoSink, QMediaPlayer
+        from PySide6.QtTest import QTest
+        import time
+        with patch('dyeditflow.ui.QTimer.singleShot'):
+            window=Window()
+        window.recovery=self.root/'seek-recovery.dyeproj'
+        sink=QVideoSink()
+        window.player.setVideoSink(sink)
+        window.project=Project([Clip(str(self.red),.1,.9),Clip(str(self.blue),.1,.9)])
+        window.refresh()
+        frames=[]
+        sink.videoFrameChanged.connect(lambda frame:frames.append(frame.toImage()) if frame.isValid() else None)
+        try:
+            for position,channel in [(.3,'red'),(1.1,'blue'),(.2,'red')]:
+                frames.clear()
+                window.seek_timeline(position)
+                deadline=time.monotonic()+5
+                matched=False
+                while time.monotonic()<deadline:
+                    QTest.qWait(25)
+                    for frame in frames:
+                        if not frame.isNull():
+                            color=frame.pixelColor(10,10)
+                            if getattr(color,channel)()>180:
+                                matched=True
+                                break
+                    if matched:
+                        break
+                self.assertTrue(matched,f'No paused {channel} frame at timeline {position}; player error: {window.player.errorString()}')
+                self.assertEqual(window.player.playbackState(),QMediaPlayer.PlaybackState.PausedState)
+                self.assertAlmostEqual(window.cursor,position,delta=.04)
+        finally:
+            window.dirty=False
+            window.close()
 
 
 if __name__ == '__main__':

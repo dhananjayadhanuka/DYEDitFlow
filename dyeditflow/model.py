@@ -13,12 +13,15 @@ class Clip:
     end: float = 1
     volume: float = 1
     fade: float = 0
+    muted: bool = field(default=False, kw_only=True)
 
     @property
     def duration(self):
         return self.end - self.start
 
     def validate(self):
+        if not isinstance(self.muted,bool):
+            raise ValueError('Mute must be true or false')
         values = (self.start, self.end, self.volume, self.fade)
         if not all(isinstance(v, (int, float)) and math.isfinite(v) for v in values):
             raise ValueError('Clip values must be finite numbers')
@@ -89,7 +92,7 @@ class Project:
         if any(Path(clip.path).resolve() == target for clip in self.clips + self.audio_clips):
             raise ValueError('Project save cannot overwrite source media')
         data = asdict(self)
-        data['version'] = 2
+        data['version'] = 3
         for clip in data['clips'] + data['audio_clips']:
             try:
                 clip['path'] = os.path.relpath(Path(clip['path']).resolve(), target.parent)
@@ -113,10 +116,10 @@ class Project:
             raise ValueError('Project file too large')
         data = json.loads(source.read_text(encoding='utf-8'))
         version = data.pop('version', None)
-        if version not in (1, 2):
+        if version not in (1, 2, 3):
             raise ValueError('Unsupported project version')
         clips = data.pop('clips')
-        audio = data.pop('audio_clips', []) if version == 2 else []
+        audio = data.pop('audio_clips', []) if version in (2,3) else []
         if not isinstance(clips, list) or len(clips) > 1000 or not isinstance(audio, list) or len(audio) > 1000:
             raise ValueError('Invalid clip list')
         for item in clips + audio:

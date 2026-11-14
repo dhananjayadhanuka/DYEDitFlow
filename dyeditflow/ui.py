@@ -11,12 +11,25 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
     QHBoxLayout, QPushButton, QListWidget, QLabel, QDoubleSpinBox, QFormLayout,
     QLineEdit, QComboBox, QFileDialog, QMessageBox, QSplitter, QProgressBar,
-    QSlider, QGroupBox, QScrollArea)
+    QSlider, QGroupBox, QScrollArea, QCheckBox, QInputDialog)
 
 from .model import Clip, AudioClip, Project
 from .engine import Renderer, inspect_media, Cancelled
 from .cache import PreviewCache
 from .timeline import Timeline
+from .i18n import TEXT
+
+
+class PreviewVideo(QVideoWidget):
+    clicked = Signal()
+
+    def mousePressEvent(self, event):
+        if event.button()==Qt.MouseButton.LeftButton:
+            self.setFocus(Qt.FocusReason.MouseFocusReason)
+            self.clicked.emit()
+            event.accept()
+        else:
+            super().mousePressEvent(event)
 
 
 class RenderJob(QThread):
@@ -35,7 +48,7 @@ class RenderJob(QThread):
             self.renderer.render(self.project, self.target, self.progress.emit, self.preview, self.quality)
             self.completed.emit(self.target)
         except Cancelled:
-            self.failed.emit('Cancelled / අවලංගු කළා')
+            self.failed.emit('Render cancelled')
         except Exception as error:
             self.failed.emit(str(error))
 
@@ -56,6 +69,8 @@ class Window(QMainWindow):
         self.preview_mode = 'none'
         self.source_bounds = None
         self.source_offset = 0
+        self.pending_source_position = None
+        self.source_autoplay = False
         self.cursor = 0
         self.recovery = Path(os.environ.get('LOCALAPPDATA', tempfile.gettempdir())) / 'DYEDitFlow' / 'recovery.dyeproj'
         self.resize(1150, 760)
@@ -72,7 +87,7 @@ class Window(QMainWindow):
         top = QHBoxLayout()
         layout.addLayout(top)
         self.buttons = []
-        for si, en, callback in [('නව Project', 'New', self.new), ('Project අරින්න', 'Open project', self.open), ('Project Save', 'Save project', self.save), ('Video එකතු කරන්න', 'Import videos', self.import_files), ('Preview හදන්න', 'Render preview', self.preview), ('Video Export (MP4)', 'Export video (MP4)', self.export)]:
+        for si, en, callback in [('නව Project', 'New', self.new), ('Project අරින්න', 'Open project', self.open), ('Project Save', 'Save project', self.save), ('Preview හදන්න', 'Render preview', self.preview), ('Video Export (MP4)', 'Export video (MP4)', self.export)]:
             button = QPushButton(si)
             button.clicked.connect(callback)
             self.buttons.append((button, si, en))
@@ -91,14 +106,18 @@ class Window(QMainWindow):
         layout.addWidget(split, 1)
         media = QWidget()
         left = QVBoxLayout(media)
-        left.addWidget(QLabel('Timeline / Clip අනුපිළිවෙළ'))
+        left.addWidget(QLabel('Video / Clips'))
+        self.video_import=QPushButton('Video එකතු කරන්න')
+        self.video_import.clicked.connect(self.import_files)
+        self.buttons.append((self.video_import,'Video එකතු කරන්න','Import video'))
+        left.addWidget(self.video_import)
         self.clips = QListWidget()
         self.clips.currentRowChanged.connect(self.select)
         left.addWidget(self.clips)
         audio_import = QPushButton('Audio එකතු කරන්න / Import audio')
         audio_import.clicked.connect(self.import_audio)
-        left.addWidget(audio_import)
         left.addWidget(QLabel('Audio / Music — video එක සමඟ මිශ්‍ර වේ'))
+        left.addWidget(audio_import)
         self.audio_clips = QListWidget()
         self.audio_clips.currentRowChanged.connect(self.select_audio)
         left.addWidget(self.audio_clips)
@@ -132,10 +151,16 @@ class Window(QMainWindow):
         clear_cache.clicked.connect(self.clear_cache)
         preview_tools.addWidget(clear_cache)
         center_layout.addWidget(self.preview_tools)
-        self.video = QVideoWidget()
+        self.video = PreviewVideo()
+        self.video.clicked.connect(self.play)
         self.video.setMinimumSize(320, 240)
         self.player.setVideoOutput(self.video)
         center_layout.addWidget(self.video, 1)
+        self.blank_preview = QLabel('')
+        self.blank_preview.setStyleSheet('background: black;')
+        self.blank_preview.setMinimumSize(320,240)
+        self.blank_preview.hide()
+        center_layout.addWidget(self.blank_preview,1)
         playback = QHBoxLayout()
         play = QPushButton('▶ / Ⅱ')
         play.clicked.connect(self.play)
@@ -169,6 +194,9 @@ class Window(QMainWindow):
         self.volume.setSingleStep(.1)
         for label, widget in [('Trim start', self.start), ('Trim end', self.end), ('Volume (0–2)', self.volume), ('Fade in/out', self.fade)]:
             form.addRow(label, widget)
+        self.mute = QCheckBox('Mute selected clip')
+        self.mute.toggled.connect(self.toggle_mute)
+        form.addRow(self.mute)
         apply = QPushButton('Apply trim / සැකසුම් යොදන්න')
         apply.clicked.connect(self.apply)
         form.addRow(apply)
@@ -177,6 +205,14 @@ class Window(QMainWindow):
         self.title.setMaxLength(2000)
         self.title.editingFinished.connect(self.change_title)
         form.addRow('Title (whole video)', self.title)
+        text_buttons=QHBoxLayout()
+        add_text=QPushButton('Add / edit text')
+        add_text.clicked.connect(self.add_text)
+        text_buttons.addWidget(add_text)
+        remove_text=QPushButton('Remove text')
+        remove_text.clicked.connect(self.remove_text)
+        text_buttons.addWidget(remove_text)
+        form.addRow(text_buttons)
         self.preset = QComboBox()
         self.preset.addItems(['720p • 16:9', '1080p • 16:9', 'Shorts • 9:16'])
         self.preset.currentIndexChanged.connect(self.change_preset)
@@ -215,6 +251,7 @@ class Window(QMainWindow):
         self.timeline.seeked.connect(self.seek_timeline)
         self.timeline.audio_moved.connect(self.move_audio)
         self.timeline.video_moved.connect(self.reorder_video)
+        self.timeline.files_dropped.connect(self.timeline_drop)
         self.zoom.valueChanged.connect(self.timeline.set_zoom)
         self.timeline_scroll = QScrollArea()
         self.timeline_scroll.setWidget(self.timeline)
@@ -239,15 +276,47 @@ class Window(QMainWindow):
         self.timer.start(120000)
         self.set_theme()
         self.refresh()
+        self.static_translations = []
+        for widget in self.findChildren(QWidget):
+            for getter,setter in [('text','setText'),('title','setTitle'),('toolTip','setToolTip')]:
+                if hasattr(widget,getter) and hasattr(widget,setter):
+                    value = getattr(widget,getter)()
+                    if value in TEXT:
+                        self.static_translations.append((widget,setter,TEXT[value]))
+        self.translate()
         QTimer.singleShot(0, self.offer_recovery)
 
     def error(self, error):
-        QMessageBox.warning(self, 'DYEDitFlow', str(error))
+        message = str(error)
+        if self.language=='en' and any('\u0d80'<=c<='\u0dff' for c in message):
+            # Legacy bilingual messages separate the complete English message with '/'.
+            message = message.split(' / ')[0]
+        QMessageBox.warning(self, 'DYEDitFlow', message)
+
+    def t(self, english, sinhala):
+        return english if self.language=='en' else sinhala
+
+    def update_preview_label(self):
+        if self.preview_mode=='source':
+            text = self.t('SOURCE • original clip only; no titles, mixed music or effects','මුල් clip එක • මාතෘකා, මිශ්‍ර music සහ effects ඇතුළත් නැහැ')
+        elif self.preview_mode=='project':
+            text = self.t(f'PROJECT • {self.quality.currentText()} • titles, mixed audio and effects',f'Project පෙරදසුන • {self.quality.currentText()} • මාතෘකා, Audio සහ effects සමඟ')
+        else:
+            text = self.t('Preview • click the timeline to see a source frame','පෙරදසුන • Frame එකක් බලන්න timeline එක click කරන්න')
+        self.preview_label.setText(text)
 
     def translate(self):
         self.language = 'si' if self.lang.currentIndex() == 0 else 'en'
         for button, si, en in self.buttons:
             button.setText(si if self.language == 'si' else en)
+        for widget,setter,pair in getattr(self,'static_translations',[]):
+            getattr(widget,setter)(pair[0 if self.language=='en' else 1])
+        self.lang.setItemText(0,self.t('Sinhala','සිංහල'))
+        self.theme.setItemText(0,self.t('Dark','අඳුරු'))
+        self.theme.setItemText(1,self.t('Light','ආලෝක'))
+        self.title.setPlaceholderText(self.t('Sinhala or English title','සිංහල හෝ English මාතෘකාව'))
+        self.update_preview_label()
+        self.statusBar().clearMessage()
         self.notice.setText('මුල් prototype එක • Video clips අනුපිළිවෙළට trim කර, preview සහ export කරන්න.' if self.language == 'si' else 'Development prototype • Sequential video trimming, rendered preview and export.')
 
     def set_theme(self):
@@ -260,14 +329,15 @@ class Window(QMainWindow):
         self.dirty = True
         self.invalidate_preview()
         self.progress.setValue(0)
-        self.statusBar().showMessage('Project changed — render preview again / Preview නැවත හදන්න')
+        self.statusBar().showMessage(self.t('Project changed — render preview again','Project එක වෙනස් කළා — Preview නැවත හදන්න'))
 
     def invalidate_preview(self, *_):
         self.preview_mode = 'none'
         self.source_bounds = None
+        self.pending_source_position = None
         self.player.stop()
         self.player.setSource(QUrl())
-        self.preview_label.setText('Preview • edit changed / පෙරදසුන නැවත හදන්න')
+        self.update_preview_label()
 
     def clear_cache(self):
         if not self.job:
@@ -280,13 +350,20 @@ class Window(QMainWindow):
     def source_loaded(self, status):
         if self.preview_mode=='source' and self.source_bounds and status==QMediaPlayer.MediaStatus.LoadedMedia:
             self.seek.setRange(*self.source_bounds)
-            self.player.setPosition(self.source_bounds[0])
-            self.player.play()
+            target = self.pending_source_position if self.pending_source_position is not None else self.source_bounds[0]
+            self.pending_source_position = None
+            self.player.setPosition(target)
+            if self.source_autoplay:
+                self.player.play()
+            else:
+                self.player.pause()
 
     def position_changed(self, value):
         self.seek.setValue(value)
         if self.preview_mode=='none':
             return
+        if self.pending_source_position is not None:
+            return  # Ignore positions from the previous source during a load.
         if self.preview_mode=='source' and self.source_bounds:
             if value < self.source_bounds[0]:
                 return
@@ -309,25 +386,49 @@ class Window(QMainWindow):
         self.set_playhead(value)
         if self.preview_mode=='project':
             self.player.setPosition(round(self.cursor*1000))
-        elif self.preview_mode=='source' and self.source_bounds:
-            position = round((self.cursor-self.source_offset)*1000)
-            if self.source_bounds[0] <= position <= self.source_bounds[1]:
-                self.player.setPosition(position)
-            else:
-                self.player.pause()
+            return
+        # A click must show its frame even before a project preview is rendered.
+        at = 0
+        for index,clip in enumerate(self.project.clips):
+            end = at+clip.duration
+            if at <= self.cursor < end or (index==len(self.project.clips)-1 and self.cursor==end):
+                local = min(max(0,self.cursor-at),max(0,clip.duration-1/self.project.fps))
+                self.open_source(clip,at,clip.start+local,False)
+                return
+            at = end
+        self.invalidate_preview()
+        self.video.hide()
+        self.blank_preview.show()
+        self.update_preview_label()
 
     def source_preview(self):
         row = self.active_list().currentRow()
         if row < 0 or self.job:
             return
         clip = self.active_entries()[row]
-        self.invalidate_preview()
+        at = clip.at if self.active_kind=='audio' else sum(c.duration for c in self.project.clips[:row])
+        self.open_source(clip,at,clip.start,True)
+
+    def open_source(self, clip, at, position, autoplay):
+        url = QUrl.fromLocalFile(clip.path)
+        reuse = self.preview_mode=='source' and self.player.source()==url
+        if not reuse:
+            self.invalidate_preview()
+        else:
+            self.player.pause()
+        self.blank_preview.hide()
+        self.video.show()
         self.preview_mode = 'source'
         self.source_bounds = (round(clip.start*1000),round(clip.end*1000))
-        at = clip.at if self.active_kind=='audio' else sum(c.duration for c in self.project.clips[:row])
         self.source_offset = at-clip.start
-        self.preview_label.setText('SOURCE • original clip only / Title, music, effects මෙහි නැහැ')
-        self.player.setSource(QUrl.fromLocalFile(clip.path))
+        self.source_autoplay = autoplay
+        self.audio.setMuted(clip.muted)
+        self.pending_source_position = round(position*1000)
+        self.update_preview_label()
+        if reuse and self.player.mediaStatus() not in (QMediaPlayer.MediaStatus.LoadingMedia,QMediaPlayer.MediaStatus.NoMedia):
+            self.source_loaded(QMediaPlayer.MediaStatus.LoadedMedia)
+        elif not reuse:
+            self.player.setSource(url)
 
     def timeline_select(self, kind, row):
         self.active_kind = kind
@@ -413,6 +514,10 @@ class Window(QMainWindow):
 
     def load_properties(self, row):
         self.at.setEnabled(self.active_kind == 'audio')
+        self.mute.blockSignals(True)
+        self.mute.setEnabled(0<=row<len(self.active_entries()))
+        self.mute.setChecked(self.active_entries()[row].muted if 0<=row<len(self.active_entries()) else False)
+        self.mute.blockSignals(False)
         if 0 <= row < len(self.active_entries()):
             clip = self.active_entries()[row]
             self.start.setValue(clip.start)
@@ -436,7 +541,7 @@ class Window(QMainWindow):
         paths, _ = QFileDialog.getOpenFileNames(self, 'Import existing audio / music', '', 'Audio (*.mp3 *.wav *.aac *.m4a *.flac *.ogg *.wma);;All files (*)')
         self.add_files(paths, 'audio')
 
-    def add_files(self, paths, kind=None):
+    def add_files(self, paths, kind=None, at=0):
         if self.job or not paths:
             return
         videos, audios = [], []
@@ -447,7 +552,7 @@ class Window(QMainWindow):
                 if is_audio:
                     if not meta['audio']:
                         raise ValueError('This file has no audio stream')
-                    audios.append(AudioClip(str(Path(path).resolve()), 0, meta['duration']))
+                    audios.append(AudioClip(str(Path(path).resolve()), 0, meta['duration'], at=at))
                 else:
                     videos.append(Clip(str(Path(path).resolve()), 0, meta['duration']))
             except Exception as error:
@@ -466,6 +571,9 @@ class Window(QMainWindow):
     def dropEvent(self, event):
         self.add_files([url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()])
 
+    def timeline_drop(self, paths, at):
+        self.add_files(paths, at=round(min(86400,max(0,at))*self.project.fps)/self.project.fps)
+
     def apply(self):
         row = self.active_list().currentRow()
         if row < 0 or self.job:
@@ -473,7 +581,7 @@ class Window(QMainWindow):
         try:
             old = self.active_entries()[row]
             values = (old.path, self.start.value(), self.end.value(), self.volume.value(), self.fade.value())
-            clip = AudioClip(*values, self.at.value()) if self.active_kind == 'audio' else Clip(*values)
+            clip = AudioClip(*values, self.at.value(), muted=old.muted) if self.active_kind == 'audio' else Clip(*values, muted=old.muted)
             clip.validate()
             if clip.end > inspect_media(clip.path)['duration'] + .05:
                 raise ValueError('Trim end exceeds source duration')
@@ -487,6 +595,30 @@ class Window(QMainWindow):
         if not self.loading and not self.job and self.title.text() != self.project.title:
             self.checkpoint()
             self.project.title = self.title.text()
+
+    def toggle_mute(self, checked):
+        row=self.active_list().currentRow()
+        if row<0 or self.job or self.loading:
+            return
+        self.checkpoint()
+        self.active_entries()[row].muted=checked
+        self.refresh(row)
+
+    def add_text(self):
+        if self.job:
+            return
+        text,accepted=QInputDialog.getMultiLineText(self,self.t('Add text','Text එකතු කරන්න'),self.t('Title shown across the whole video (up to 2000 characters):','මුළු video එක පුරා පෙන්වන මාතෘකාව (අකුරු 2000 දක්වා):'),self.title.text())
+        if accepted:
+            if len(text)>2000:
+                self.error(self.t('Use at most 2000 characters','අකුරු 2000කට වඩා භාවිත කරන්න එපා'))
+                return
+            self.title.setText(text)
+            self.change_title()
+
+    def remove_text(self):
+        if not self.job:
+            self.title.clear()
+            self.change_title()
 
     def change_preset(self):
         if not self.loading and not self.job:
@@ -544,7 +676,7 @@ class Window(QMainWindow):
             return False
         if not self.dirty:
             return True
-        answer = QMessageBox.question(self, 'Unsaved project', 'Save changes? / වෙනස්කම් Save කරන්නද?', QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel)
+        answer = QMessageBox.question(self, self.t('Unsaved project','Save නොකළ Project එක'), self.t('Save changes?','වෙනස්කම් Save කරන්නද?'), QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel)
         return self.save() if answer == QMessageBox.StandardButton.Save else answer == QMessageBox.StandardButton.Discard
 
     def new(self):
@@ -587,7 +719,7 @@ class Window(QMainWindow):
             self.project.save(path)
             self.filename, self.dirty = path, False
             self.recovery.unlink(missing_ok=True)
-            self.statusBar().showMessage(f'Project saved / Save කළා: {path} — MP4 සඳහා Export video භාවිත කරන්න')
+            self.statusBar().showMessage(self.t(f'Project saved: {path} — use Export video for MP4',f'Project Save කළා: {path} — MP4 සඳහා Export video භාවිත කරන්න'))
             self.setWindowTitle(f'DYEDitFlow • {Path(path).name}')
             return True
         except Exception as error:
@@ -602,7 +734,7 @@ class Window(QMainWindow):
                 self.statusBar().showMessage(f'Autosave failed: {error}')
 
     def offer_recovery(self):
-        if self.recovery.exists() and QMessageBox.question(self, 'Recovery', 'Recover the last autosaved project? / කලින් Project එක නැවත ගන්නද?') == QMessageBox.StandardButton.Yes:
+        if self.recovery.exists() and QMessageBox.question(self, self.t('Recovery','නැවත ලබාගැනීම'), self.t('Recover the last autosaved project?','කලින් Project එක නැවත ගන්නද?')) == QMessageBox.StandardButton.Yes:
             try:
                 self.project = Project.load(self.recovery)
                 self.dirty = True
@@ -657,9 +789,12 @@ class Window(QMainWindow):
 
     def render_completed(self, path, preview):
         if preview:
+            self.audio.setMuted(False)
             self.preview_mode = 'project'
             self.source_bounds = None
-            self.preview_label.setText(f'PROJECT • {self.quality.currentText()} • title + mixed audio + effects')
+            self.blank_preview.hide()
+            self.video.show()
+            self.update_preview_label()
             self.player.setSource(QUrl())
             for old in Path(self.cache.name).glob('preview-*.mp4'):
                 if str(old) != path:
@@ -670,7 +805,7 @@ class Window(QMainWindow):
             self.player.setSource(QUrl.fromLocalFile(path))
             self.player.play()
         else:
-            QMessageBox.information(self, 'Export completed', f'MP4 saved / Save කළා:\n{path}')
+            QMessageBox.information(self, self.t('Export completed','Export සම්පූර්ණයි'), self.t(f'MP4 saved:\n{path}',f'MP4 Save කළා:\n{path}'))
 
     def render_finished(self):
         self.job.deleteLater()
@@ -685,6 +820,9 @@ class Window(QMainWindow):
 
     def play(self):
         if self.job or isinstance(QApplication.focusWidget(), QLineEdit):
+            return
+        if self.preview_mode=='source' and self.pending_source_position is not None:
+            self.source_autoplay = not self.source_autoplay
             return
         if self.player.source().isEmpty():
             self.preview()

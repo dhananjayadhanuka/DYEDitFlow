@@ -11,6 +11,7 @@ class Timeline(QWidget):
     seeked = Signal(float)
     audio_moved = Signal(int, float)
     video_moved = Signal(int, int)
+    files_dropped = Signal(list, float)
     margin = 100
     ruler = 28
     lane = 42
@@ -22,6 +23,10 @@ class Timeline(QWidget):
         self.position = 0
         self.selection = ('video', -1)
         self.drag = None
+        self.scrubbing = False
+        self.last_scrub = None
+        self.setAcceptDrops(True)
+        self.setMouseTracking(True)
         self.setToolTip('Click ruler to seek. Drag video clips to reorder; drag audio horizontally to move. Ctrl+B splits at the playhead.')
 
     def set_project(self, project, selection):
@@ -32,7 +37,7 @@ class Timeline(QWidget):
 
     def resize_content(self):
         duration = self.project.duration if self.project else 0
-        self.setFixedSize(min(16_000_000, max(700, math.ceil(duration*self.pixels_per_second)+self.margin+60)), self.ruler+self.lane*(1+len(self.project.audio_clips) if self.project else 1)+8)
+        self.setFixedSize(min(16_000_000, max(700, math.ceil(duration*self.pixels_per_second)+self.margin+60)), self.ruler+self.lane*(1+max(1,len(self.project.audio_clips)) if self.project else 2)+8)
         self.update()
 
     def set_zoom(self, value):
@@ -65,6 +70,8 @@ class Timeline(QWidget):
             return
         for i in range(len(self.project.audio_clips)):
             painter.drawText(8, self.ruler+(i+1)*self.lane+25, f'AUDIO {i+1}')
+        if not self.project.audio_clips:
+            painter.drawText(8,self.ruler+self.lane+25,'AUDIO')
         step = next((s for s in (.1,.2,.5,1,2,5,10,30,60,120,300,600,1800,3600) if s*self.pixels_per_second >= 65), 3600)
         first = max(0, math.floor(self.seconds(event.rect().left())/step))
         last = math.ceil(self.seconds(event.rect().right())/step)
@@ -86,7 +93,7 @@ class Timeline(QWidget):
             painter.save()
             painter.setClipRect(rect.adjusted(4,0,-4,0))
             painter.setPen(QColor('white'))
-            painter.drawText(rect.adjusted(6,0,-4,0),Qt.AlignmentFlag.AlignVCenter,Path(clip.path).name)
+            painter.drawText(rect.adjusted(6,0,-4,0),Qt.AlignmentFlag.AlignVCenter,('[M] ' if clip.muted else '')+Path(clip.path).name)
             painter.restore()
         x = int(self.margin+self.position*self.pixels_per_second)
         painter.setPen(QPen(QColor('#ffcb70'),2))
@@ -96,6 +103,11 @@ class Timeline(QWidget):
         if event.button()!=Qt.MouseButton.LeftButton or not self.project:
             return
         point = event.position()
+        if abs(point.x()-(self.margin+self.position*self.pixels_per_second))<=7:
+            self.scrubbing=True
+            self.last_scrub=None
+            self.scrub_to(point.x())
+            return
         if point.y() >= self.ruler:
             for kind,index,rect in self.rectangles():
                 if rect.contains(point):
@@ -104,15 +116,35 @@ class Timeline(QWidget):
                     self.drag = (kind,index,point.x(),self.project.audio_clips[index].at if kind=='audio' else 0)
                     self.update()
                     return
-        self.seeked.emit(min(self.project.duration,self.seconds(point.x())))
+        self.scrubbing = True
+        self.last_scrub=None
+        self.scrub_to(point.x())
+
+    def scrub_to(self, x):
+        value=min(self.project.duration,self.seconds(x))
+        if value!=self.last_scrub:
+            self.last_scrub=value
+            self.seeked.emit(value)
+
+    def mouseMoveEvent(self, event):
+        if self.scrubbing and self.project:
+            self.scrub_to(event.position().x())
+        else:
+            near=abs(event.position().x()-(self.margin+self.position*self.pixels_per_second))<=7
+            self.setCursor(Qt.CursorShape.SizeHorCursor if near else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, event):
+        if self.scrubbing:
+            self.scrubbing = False
+            self.scrub_to(event.position().x())
+            return
         if not self.drag:
             return
         kind,index,x,at = self.drag
         self.drag = None
         delta = event.position().x()-x
         if abs(delta) < 5:
+            self.seeked.emit(min(self.project.duration,self.seconds(event.position().x())))
             return
         if kind=='audio':
             value = max(0,min(86400,round((at+delta/self.pixels_per_second)*self.project.fps)/self.project.fps))
@@ -129,3 +161,17 @@ class Timeline(QWidget):
             destination = insertion-1 if insertion>index else insertion
             if destination!=index:
                 self.video_moved.emit(index,destination)
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasUrls() and any(url.isLocalFile() for url in event.mimeData().urls()):
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event):
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        paths=[url.toLocalFile() for url in event.mimeData().urls() if url.isLocalFile()]
+        if paths:
+            self.files_dropped.emit(paths,self.seconds(event.position().x()))
+            event.acceptProposedAction()

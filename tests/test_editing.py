@@ -4,9 +4,10 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch, Mock
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, Qt, QUrl, QMimeData, QPointF
+from PySide6.QtGui import QDropEvent, QDragEnterEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget, QLineEdit, QComboBox
 from dyeditflow.model import Clip, AudioClip, Project
 from dyeditflow.cache import PreviewCache
 from dyeditflow.timeline import Timeline
@@ -117,3 +118,164 @@ class EditingTests(unittest.TestCase):
         finally:
             window.dirty=False
             window.close()
+
+    def window(self):
+        from dyeditflow.ui import Window
+        with patch('dyeditflow.ui.QTimer.singleShot'):
+            window=Window()
+        window.recovery=self.root/'recovery.dyeproj'
+        def cleanup():
+            window.dirty=False
+            window.close()
+        self.addCleanup(cleanup)
+        return window
+
+    def test_english_switch_covers_all_widget_text_and_preserves_user_titles(self):
+        window=self.window()
+        window.project.title='සිංහල user title'
+        window.refresh()
+        for index in (1,0,1):
+            window.lang.setCurrentIndex(index)
+        window.preview_mode='source'
+        window.update_preview_label()
+        self.assertEqual(window.title.text(),'සිංහල user title')
+        for widget in window.findChildren(QWidget):
+            for name in ('text','title','toolTip','placeholderText'):
+                if widget is window.title and name=='text':
+                    continue
+                if isinstance(widget,QLineEdit) and widget.parent() is window.title:
+                    continue
+                if hasattr(widget,name):
+                    text=getattr(widget,name)()
+                    self.assertFalse(any('\u0d80'<=c<='\u0dff' for c in text),(type(widget).__name__,name,text))
+        for combo in (window.lang,window.theme):
+            for i in range(combo.count()):
+                self.assertFalse(any('\u0d80'<=c<='\u0dff' for c in combo.itemText(i)))
+        window.checkpoint()
+        self.assertNotIn('නැවත',window.statusBar().currentMessage())
+        with patch('dyeditflow.ui.QMessageBox.warning') as warning:
+            window.error('Import video first / මුලින් Video එකතු කරන්න')
+            self.assertEqual(warning.call_args.args[2],'Import video first')
+
+    def test_clicks_seek_across_sources_before_render_and_keep_latest_loading_target(self):
+        from PySide6.QtMultimedia import QMediaPlayer
+        window=self.window()
+        second=self.root/'second.mp4'
+        second.write_bytes(b'another source')
+        window.project=Project([Clip(str(self.source),2,6),Clip(str(second),10,13)])
+        window.refresh()
+        original=window.player
+        player=Mock()
+        source=[QUrl()]
+        player.source.side_effect=lambda:source[0]
+        player.setSource.side_effect=lambda url:source.__setitem__(0,url)
+        player.mediaStatus.return_value=QMediaPlayer.MediaStatus.LoadedMedia
+        window.player=player
+        try:
+            window.seek_timeline(1)
+            self.assertEqual(source[0],QUrl.fromLocalFile(str(self.source)))
+            self.assertEqual(window.pending_source_position,3000)
+            window.source_loaded(QMediaPlayer.MediaStatus.LoadedMedia)
+            player.setPosition.assert_called_with(3000)
+            player.pause.assert_called()
+            window.seek_timeline(5)
+            self.assertEqual(source[0],QUrl.fromLocalFile(str(second)))
+            self.assertEqual(window.pending_source_position,11000)
+            player.mediaStatus.return_value=QMediaPlayer.MediaStatus.LoadingMedia
+            window.seek_timeline(6)
+            self.assertEqual(window.pending_source_position,12000)
+            window.position_changed(10000)
+            self.assertEqual(window.cursor,6)
+            window.source_loaded(QMediaPlayer.MediaStatus.LoadedMedia)
+            player.setPosition.assert_called_with(12000)
+            self.assertFalse(window.source_autoplay)
+            window.preview_mode='project'
+            window.seek_timeline(2)
+            player.setPosition.assert_called_with(2000)
+        finally:
+            window.player=original
+
+    def test_clip_click_seeks_without_reordering_and_preview_click_toggles(self):
+        window=self.window()
+        window.project=Project([Clip(str(self.source),0,4)])
+        window.refresh()
+        with patch.object(window,'seek_timeline') as seek:
+            # Signal connection references the original method; observe the emitted time directly.
+            values=[]
+            window.timeline.seeked.connect(values.append)
+            QTest.mouseClick(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(175,45))
+            self.assertEqual(values,[1.5])
+        original=window.player
+        player=Mock()
+        player.source.return_value=QUrl.fromLocalFile(str(self.source))
+        from PySide6.QtMultimedia import QMediaPlayer
+        player.playbackState.return_value=QMediaPlayer.PlaybackState.PlayingState
+        window.player=player
+        try:
+            window.pending_source_position=None
+            QTest.mouseClick(window.video,Qt.MouseButton.LeftButton,pos=QPoint(20,20))
+            player.pause.assert_called()
+            player.playbackState.return_value=QMediaPlayer.PlaybackState.PausedState
+            window.preview_mode='project'
+            QTest.mouseClick(window.video,Qt.MouseButton.LeftButton,pos=QPoint(20,20))
+            player.play.assert_called()
+        finally:
+            window.player=original
+
+    def test_audio_drop_on_timeline_imports_at_drop_time_and_draws_lane(self):
+        window=self.window()
+        meta={'duration':2,'audio':True,'video':False}
+        mime=QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(str(self.source))])
+        enter=QDragEnterEvent(QPoint(200,90),Qt.DropAction.CopyAction,mime,Qt.MouseButton.LeftButton,Qt.KeyboardModifier.NoModifier)
+        window.timeline.dragEnterEvent(enter)
+        self.assertTrue(enter.isAccepted())
+        drop=QDropEvent(QPointF(200,90),Qt.DropAction.CopyAction,mime,Qt.MouseButton.LeftButton,Qt.KeyboardModifier.NoModifier)
+        with patch('dyeditflow.ui.inspect_media',return_value=meta):
+            window.timeline.dropEvent(drop)
+        self.assertTrue(drop.isAccepted())
+        self.assertEqual(window.project.audio_clips[0].at,2)
+        self.assertEqual(window.audio_clips.count(),1)
+        self.assertEqual(list(window.timeline.rectangles())[0][0],'audio')
+        self.assertFalse(window.timeline.grab().isNull())
+
+    def test_playhead_can_be_dragged_over_clips_without_moving_them(self):
+        timeline=Timeline()
+        project=Project([Clip(str(self.source),0,5)],audio_clips=[AudioClip(str(self.source),0,5)])
+        timeline.set_project(project,('video',0))
+        timeline.set_position(1)
+        seeks,moves=[],[]
+        timeline.seeked.connect(seeks.append)
+        timeline.video_moved.connect(lambda *v:moves.append(v))
+        QTest.mousePress(timeline,Qt.MouseButton.LeftButton,pos=QPoint(150,45))
+        QTest.mouseMove(timeline,QPoint(250,45))
+        QTest.mouseRelease(timeline,Qt.MouseButton.LeftButton,pos=QPoint(250,45))
+        self.assertEqual(seeks[-1],3)
+        self.assertEqual(moves,[])
+        self.assertEqual(len(project.clips),1)
+        timeline.close()
+
+    def test_mute_text_dialog_and_project_roundtrip(self):
+        window=self.window()
+        window.project=Project([Clip(str(self.source),0,5)],audio_clips=[AudioClip(str(self.source),0,4)])
+        window.refresh()
+        window.mute.setChecked(True)
+        self.assertTrue(window.project.clips[0].muted)
+        self.assertEqual(window.project.clips[0].volume,1)
+        window.undo()
+        self.assertFalse(window.project.clips[0].muted)
+        window.redo()
+        self.assertTrue(window.project.clips[0].muted)
+        window.timeline_select('audio',0)
+        window.mute.setChecked(True)
+        with patch('dyeditflow.ui.QInputDialog.getMultiLineText',return_value=('Hello\nසිංහල',True)):
+            window.add_text()
+        self.assertEqual(window.project.title,'Hello\nසිංහල')
+        saved=self.root/'mute-text.dyeproj'
+        window.project.save(saved)
+        loaded=Project.load(saved)
+        self.assertTrue(loaded.clips[0].muted)
+        self.assertTrue(loaded.audio_clips[0].muted)
+        self.assertEqual(loaded.title,window.project.title)
+        window.remove_text()
+        self.assertEqual(window.project.title,'')

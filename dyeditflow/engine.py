@@ -122,7 +122,7 @@ class Renderer:
                 if not metadata['audio']:
                     args += ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']
                 vf = f'scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={project.fps},format=yuv420p'
-                af = f'aresample=48000,aformat=channel_layouts=stereo,volume={clip.volume},apad'
+                af = f'aresample=48000,aformat=channel_layouts=stereo,volume={0 if clip.muted else clip.volume},apad'
                 if clip.fade:
                     vf += f',fade=t=in:d={clip.fade},fade=t=out:st={clip.duration-clip.fade}:d={clip.fade}'
                     af += f',afade=t=in:d={clip.fade},afade=t=out:st={clip.duration-clip.fade}:d={clip.fade}'
@@ -150,7 +150,7 @@ class Renderer:
                     if not meta['audio'] or clip.end > meta['duration'] + .05:
                         raise ValueError('Audio is missing or trim end exceeds its duration')
                     args += ['-ss', str(clip.start), '-t', str(clip.duration), '-i', clip.path]
-                    af = f'[{next_input}:a:0]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={clip.duration},asetpts=PTS-STARTPTS,volume={clip.volume}'
+                    af = f'[{next_input}:a:0]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={clip.duration},asetpts=PTS-STARTPTS,volume={0 if clip.muted else clip.volume}'
                     if clip.fade:
                         af += f',afade=t=in:d={clip.fade},afade=t=out:st={clip.duration-clip.fade}:d={clip.fade}'
                     af += f',adelay={round(clip.at*48000)}S:all=1[music{n}]'
