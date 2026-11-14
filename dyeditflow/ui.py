@@ -134,7 +134,7 @@ class Window(QMainWindow):
         top = QHBoxLayout()
         layout.addLayout(top)
         self.buttons = []
-        for si, en, callback in [('නව Project', 'New', self.new), ('Project අරින්න', 'Open project', self.open), ('Project Save', 'Save project', self.save), ('Preview හදන්න', 'Render preview', self.preview), ('Video Export (MP4)', 'Export video (MP4)', self.export)]:
+        for si, en, callback in [('නව Project', 'New', self.new), ('Project අරින්න', 'Open project', self.open), ('Project Save', 'Save project', self.save), ('Text එකතු කරන්න', 'Add text', lambda:self.edit_timed_text(True)), ('Preview හදන්න', 'Render preview', self.preview), ('Video Export (MP4)', 'Export video (MP4)', self.export)]:
             button = QPushButton(si)
             button.clicked.connect(callback)
             self.buttons.append((button, si, en))
@@ -313,6 +313,7 @@ class Window(QMainWindow):
         self.info.setWordWrap(True)
         form.addRow(self.info)
         properties_scroll=QScrollArea()
+        self.properties_scroll=properties_scroll
         properties_scroll.setWidgetResizable(True)
         properties_scroll.setWidget(properties)
         properties_scroll.setMinimumWidth(270)
@@ -599,6 +600,7 @@ class Window(QMainWindow):
         if kind=='text':
             self.text_list.setCurrentRow(row)
             self.select_text(row)
+            self.focus_text(row)
             return
         self.active_kind = kind
         self.active_list().setCurrentRow(row)
@@ -826,6 +828,14 @@ class Window(QMainWindow):
             self.timeline.selection=('text',row)
             self.timeline.update()
 
+    def focus_text(self,row):
+        if not 0<=row<len(self.project.text_clips):
+            return
+        clip=self.project.text_clips[row]
+        self.properties_scroll.ensureWidgetVisible(self.text_list)
+        lane=1+max(1,len(self.project.audio_clips))+row
+        self.timeline_scroll.ensureVisible(round(self.timeline.margin+clip.at*self.timeline.pixels_per_second),self.timeline.ruler+lane*self.timeline.lane+20)
+
     def edit_timed_text(self,add):
         if self.job:
             return
@@ -850,6 +860,8 @@ class Window(QMainWindow):
             self.refresh(self.active_list().currentRow())
             self.text_list.setCurrentRow(row)
             self.select_text(row)
+            self.focus_text(row)
+            self.statusBar().showMessage(self.t('Text added. Adjust Text starts at / Text ends at; use All tracks + Render preview to see the overlay.','Text එක එකතු කළා. වේලාව සකස් කර All tracks සහ Render preview ඔබන්න.'))
         except ValueError as error:
             self.error(error)
 

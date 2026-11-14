@@ -429,6 +429,22 @@ class EditingTests(unittest.TestCase):
         window.set_range(1,3)
         self.assertEqual(window.selection_project().audio_clips,[])
 
+    def test_toolbar_add_text_creates_timed_clip_without_starting_render(self):
+        window=self.window()
+        window.project=Project([Clip(str(self.source),0,10)])
+        window.refresh()
+        window.set_playhead(2)
+        button=next(button for button,si,en in window.buttons if en=='Add text')
+        with patch('dyeditflow.ui.QInputDialog.getMultiLineText',return_value=('My caption / සිංහල',True)),patch.object(window,'launch_job') as launch:
+            button.click()
+            launch.assert_not_called()
+        self.assertEqual(window.project.text_clips[0].text,'My caption / සිංහල')
+        self.assertEqual((window.project.text_clips[0].at,window.project.text_clips[0].end),(2,5))
+        self.assertEqual(window.text_list.currentRow(),0)
+        self.assertEqual(window.timeline.selection,('text',0))
+        window.timeline_select('text',0)
+        self.assertIn('Text',window.statusBar().currentMessage())
+
     def test_scope_highlight_does_not_cover_other_track(self):
         timeline=Timeline()
         project=Project([Clip(str(self.source),0,5)],audio_clips=[AudioClip(str(self.source),0,5)])

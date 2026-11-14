@@ -44,6 +44,8 @@ Select a video row and click **Separate source audio**. This adds a separate aud
 
 ### Timed text tracks
 
+The top toolbar's **Add text** button opens timed text creation directly at the playhead. After adding, Properties and timeline scroll to the text controls/clip. Set its start/end and use **Edit text / apply timing**. To see overlays when working from a media-only selection, enable **All tracks** and explicitly use **Render preview**. Adding text itself does not start rendering.
+
 In Properties → **Timed text clips**, click **Add timed text**. Text initially lasts three seconds from the playhead. Select its list/timeline row, change **Text starts at / Text ends at**, and use **Edit text / apply timing**. The timeline shows purple TEXT clips; drag them to move while preserving duration. **Delete selected text** removes one. Text displays only inside its interval in rendered preview/main export/range export. Overlapping titles draw in list order at the same lower-screen position. Font/color/position controls and text animation are not yet implemented. The older **Add / edit text** control still changes the single whole-video title.
 
 Projects now save as **schema v4** with timed text, superseding the earlier v3 note; v1/v2/v3 still open. Older app versions cannot open v4. Timed text extending past the final video extends output with black video. Selection of a text row clears video/audio selection to prevent accidentally editing a previous media clip.

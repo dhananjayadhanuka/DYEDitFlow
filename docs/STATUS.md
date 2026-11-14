@@ -98,4 +98,8 @@ Added Keep this piece to trim only the selected Video/Audio clip, preserving sou
 
 Validation: full suite **37 tests passed**. Added independent audio selection/trim/move/undo/export wiring with video and other audio unchanged, pixel comparison proving audio highlight does not cover the video lane, and real WAV duration/frequency/overwrite-protection checks. The WAV contains the selected 880 Hz source and not the unrelated video's 440 Hz tone. Native interactive QA and performance on the user's long media remain unverified.
 
+## Discoverable text creation
+
+Added a prominent top-toolbar Add text action for the existing timed-text feature. New text uses the current playhead and the existing three-second default; Properties/timeline scroll to its controls and purple clip. A status hint explains timing and All tracks + Render preview for composited overlays; text creation never starts rendering. Clicking an existing text lane also focuses its controls. Targeted UI suite: **19 tests passed**, including direct toolbar creation, text/interval/selection and no-render assertions. No renderer changes were needed.
+
 Validation: full suite **30 tests passed**; subsequent targeted UI suite **13 passed** after the final live-range-preview and scrolling changes. Added drag/handle/default-English/export-wiring checks, non-mutating multi-clip/music range slicing and real MP4 range export with expected red/blue frames, one-second duration and retained music. Earlier source seek/export tests still pass. No claim of native visual QA or full CapCut feature parity is made. Prior commit b1e5250 was local-only after GitHub returned an empty reply; push status is reported separately in chat after attempting synchronization.
