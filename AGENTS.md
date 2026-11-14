@@ -1,7 +1,6 @@
 # DYEDitFlow working instructions
 
-Owner's original brief: `C:\Users\Dhanuka_Dhnanjaya\Downloads\AGENTS.md`.
-Read that brief before substantial work; it contains full product requirements.
+Owner's original brief was supplied in chat and previously stored at `C:\Users\Dhanuka_Dhnanjaya\Downloads\AGENTS.md`. That external file was missing on 2026-11-14. The supplied chat brief remains authoritative; see docs/ROADMAP.md for the retained product direction.
 
 The owner's chat request on 2026-11-11 was interpreted as authorization to start implementation. Development has begun. No v1.0, installer, or compatibility claim is authorized without actual test evidence.
 
@@ -16,4 +15,6 @@ Development commands:
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-Do not distribute or build an installer before dependency licensing and clean-machine checks are completed. No private GitHub repository, credentials or push authorization have been established.
+Do not distribute or build an installer before dependency licensing and clean-machine checks are completed.
+
+The user authorized committing and pushing tested project changes on 2026-11-12 to `https://github.com/dhananjayadhanuka/DYEDitFlow.git` (origin/main). Verify the actual remote before pushing. Keep personal media, editable projects, generated samples/cache, environments and secrets out of commits. Never force-push or overwrite unrelated work. This standing authorization does not authorize messages to other people or public releases.

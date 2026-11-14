@@ -49,8 +49,9 @@ class Cancelled(Exception):
 
 
 class Renderer:
-    def __init__(self):
+    def __init__(self, cache=None):
         self.cancelled = threading.Event()
+        self.cache = cache
 
     def cancel(self):
         self.cancelled.set()
@@ -86,7 +87,7 @@ class Renderer:
                     process.wait()
                 process.stdout.close()
 
-    def render(self, project, destination, progress=lambda value: None, preview=False):
+    def render(self, project, destination, progress=lambda value: None, preview=False, preview_height=480):
         project.validate()
         if not project.clips and not project.audio_clips:
             raise ValueError('Add at least one clip')
@@ -99,13 +100,19 @@ class Renderer:
             raise ValueError('At least 100 MB free space required')
         width, height = project.width, project.height
         if preview:
-            height = 480
+            if preview_height not in (360,480,720):
+                raise ValueError('Preview quality must be 360p, 480p or 720p')
+            height = preview_height
             width = round(project.width / project.height * height / 2) * 2
         with tempfile.TemporaryDirectory(prefix='dyedit-', dir=target.parent) as temp:
             work = Path(temp)
             for i, clip in enumerate(project.clips):
                 if self.cancelled.is_set():
                     raise Cancelled()
+                key = self.cache.key(clip,width,height,project.fps,FFMPEG) if preview and self.cache else None
+                if key and self.cache.restore(key,work/f'{i}.mp4'):
+                    progress((i+1)/(len(project.clips)+1))
+                    continue
                 metadata = inspect_media(clip.path)
                 if not metadata['video']:
                     raise ValueError('Video track contains an audio-only file; import it as audio')
@@ -121,6 +128,11 @@ class Renderer:
                     af += f',afade=t=in:d={clip.fade},afade=t=out:st={clip.duration-clip.fade}:d={clip.fade}'
                 args += ['-map', '0:v:0', '-map', '0:a:0' if metadata['audio'] else '1:a:0', '-vf', vf, '-af', af, '-t', str(clip.duration), '-c:v', 'libx264', '-preset', 'ultrafast' if preview else 'veryfast', '-crf', '25' if preview else '20', '-c:a', 'aac', '-ar', '48000', '-ac', '2', str(work / f'{i}.mp4')]
                 self.execute(args, clip.duration, lambda p, n=i: progress((n+p)/(len(project.clips)+1)))
+                if key:
+                    try:
+                        self.cache.store(key,work/f'{i}.mp4')
+                    except OSError:
+                        pass  # Cache is optional; an otherwise valid render remains usable.
             (work / 'list.txt').write_text(''.join(f"file '{i}.mp4'\n" for i in range(len(project.clips))), encoding='utf-8')
             if project.clips:
                 args = ['-f', 'concat', '-safe', '0', '-i', str(work / 'list.txt')]

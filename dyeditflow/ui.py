@@ -11,10 +11,12 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
     QHBoxLayout, QPushButton, QListWidget, QLabel, QDoubleSpinBox, QFormLayout,
     QLineEdit, QComboBox, QFileDialog, QMessageBox, QSplitter, QProgressBar,
-    QSlider, QGroupBox)
+    QSlider, QGroupBox, QScrollArea)
 
 from .model import Clip, AudioClip, Project
 from .engine import Renderer, inspect_media, Cancelled
+from .cache import PreviewCache
+from .timeline import Timeline
 
 
 class RenderJob(QThread):
@@ -22,14 +24,15 @@ class RenderJob(QThread):
     completed = Signal(str)
     failed = Signal(str)
 
-    def __init__(self, project, target, preview):
+    def __init__(self, project, target, preview, cache=None, quality=480):
         super().__init__()
         self.project, self.target, self.preview = deepcopy(project), target, preview
-        self.renderer = Renderer()
+        self.renderer = Renderer(cache)
+        self.quality = quality
 
     def run(self):
         try:
-            self.renderer.render(self.project, self.target, self.progress.emit, self.preview)
+            self.renderer.render(self.project, self.target, self.progress.emit, self.preview, self.quality)
             self.completed.emit(self.target)
         except Cancelled:
             self.failed.emit('Cancelled / අවලංගු කළා')
@@ -49,6 +52,11 @@ class Window(QMainWindow):
         self.loading = False
         self.active_kind = 'video'
         self.cache = tempfile.TemporaryDirectory(prefix='dyedit-preview-')
+        self.segment_cache = PreviewCache(Path(self.cache.name)/'segments')
+        self.preview_mode = 'none'
+        self.source_bounds = None
+        self.source_offset = 0
+        self.cursor = 0
         self.recovery = Path(os.environ.get('LOCALAPPDATA', tempfile.gettempdir())) / 'DYEDitFlow' / 'recovery.dyeproj'
         self.resize(1150, 760)
         self.setAcceptDrops(True)
@@ -57,6 +65,7 @@ class Window(QMainWindow):
         self.audio = QAudioOutput(self)
         self.audio.setVolume(.7)
         self.player.setAudioOutput(self.audio)
+        self.player.mediaStatusChanged.connect(self.source_loaded)
         root = QWidget()
         self.setCentralWidget(root)
         layout = QVBoxLayout(root)
@@ -105,6 +114,24 @@ class Window(QMainWindow):
         split.addWidget(media)
         center = QWidget()
         center_layout = QVBoxLayout(center)
+        self.preview_label = QLabel('Preview / වීඩියෝ පෙරදසුන')
+        center_layout.addWidget(self.preview_label)
+        self.preview_tools = QWidget()
+        preview_tools = QHBoxLayout(self.preview_tools)
+        preview_tools.setContentsMargins(0,0,0,0)
+        source_button = QPushButton('Source ▶')
+        source_button.setToolTip('Play the selected original clip immediately; titles, music and effects are not included')
+        source_button.clicked.connect(self.source_preview)
+        preview_tools.addWidget(source_button)
+        self.quality = QComboBox()
+        self.quality.addItems(['360p','480p','720p'])
+        self.quality.setCurrentText('480p')
+        self.quality.currentIndexChanged.connect(self.invalidate_preview)
+        preview_tools.addWidget(self.quality)
+        clear_cache = QPushButton('Clear cache')
+        clear_cache.clicked.connect(self.clear_cache)
+        preview_tools.addWidget(clear_cache)
+        center_layout.addWidget(self.preview_tools)
         self.video = QVideoWidget()
         self.video.setMinimumSize(320, 240)
         self.player.setVideoOutput(self.video)
@@ -115,8 +142,8 @@ class Window(QMainWindow):
         playback.addWidget(play)
         self.seek = QSlider(Qt.Orientation.Horizontal)
         self.seek.sliderMoved.connect(self.player.setPosition)
-        self.player.positionChanged.connect(self.seek.setValue)
-        self.player.durationChanged.connect(lambda value: self.seek.setRange(0, value))
+        self.player.positionChanged.connect(self.position_changed)
+        self.player.durationChanged.connect(self.duration_changed)
         self.player.errorOccurred.connect(lambda *_: self.statusBar().showMessage(self.player.errorString()))
         playback.addWidget(self.seek)
         center_layout.addLayout(playback)
@@ -165,6 +192,35 @@ class Window(QMainWindow):
         split.addWidget(properties)
         split.setSizes([280, 580, 290])
         self.editor = split
+        edit_bar = QHBoxLayout()
+        layout.addLayout(edit_bar)
+        self.timecode = QDoubleSpinBox()
+        self.timecode.setDecimals(3)
+        self.timecode.setSuffix(' s')
+        self.timecode.valueChanged.connect(self.seek_timeline)
+        edit_bar.addWidget(QLabel('Playhead'))
+        edit_bar.addWidget(self.timecode)
+        self.split_button = QPushButton('Split / වෙන් කරන්න (Ctrl+B)')
+        self.split_button.clicked.connect(self.split_clip)
+        edit_bar.addWidget(self.split_button)
+        edit_bar.addStretch()
+        edit_bar.addWidget(QLabel('Timeline zoom'))
+        self.zoom = QSlider(Qt.Orientation.Horizontal)
+        self.zoom.setRange(5,200)
+        self.zoom.setValue(50)
+        self.zoom.setMaximumWidth(180)
+        edit_bar.addWidget(self.zoom)
+        self.timeline = Timeline()
+        self.timeline.selected.connect(self.timeline_select)
+        self.timeline.seeked.connect(self.seek_timeline)
+        self.timeline.audio_moved.connect(self.move_audio)
+        self.timeline.video_moved.connect(self.reorder_video)
+        self.zoom.valueChanged.connect(self.timeline.set_zoom)
+        self.timeline_scroll = QScrollArea()
+        self.timeline_scroll.setWidget(self.timeline)
+        self.timeline_scroll.setMinimumHeight(110)
+        self.timeline_scroll.setMaximumHeight(230)
+        layout.addWidget(self.timeline_scroll)
         bottom = QHBoxLayout()
         self.progress = QProgressBar()
         bottom.addWidget(self.progress)
@@ -173,7 +229,7 @@ class Window(QMainWindow):
         self.cancel.clicked.connect(lambda: self.job.renderer.cancel() if self.job else None)
         bottom.addWidget(self.cancel)
         layout.addLayout(bottom)
-        for key, callback in [('Ctrl+N', self.new), ('Ctrl+O', self.open), ('Ctrl+S', self.save), ('Ctrl+E', self.export), ('Ctrl+Z', self.undo), ('Ctrl+Y', self.redo), ('Space', self.play), ('Delete', self.delete)]:
+        for key, callback in [('Ctrl+N', self.new), ('Ctrl+O', self.open), ('Ctrl+S', self.save), ('Ctrl+E', self.export), ('Ctrl+Z', self.undo), ('Ctrl+Y', self.redo), ('Ctrl+B', self.split_clip), ('Space', self.play), ('Delete', self.delete)]:
             action = QAction(self)
             action.setShortcut(QKeySequence(key))
             action.triggered.connect(callback)
@@ -202,10 +258,110 @@ class Window(QMainWindow):
         self.undo_stack = self.undo_stack[-100:]
         self.redo_stack.clear()
         self.dirty = True
-        self.player.stop()
-        self.player.setSource(QUrl())
+        self.invalidate_preview()
         self.progress.setValue(0)
         self.statusBar().showMessage('Project changed — render preview again / Preview නැවත හදන්න')
+
+    def invalidate_preview(self, *_):
+        self.preview_mode = 'none'
+        self.source_bounds = None
+        self.player.stop()
+        self.player.setSource(QUrl())
+        self.preview_label.setText('Preview • edit changed / පෙරදසුන නැවත හදන්න')
+
+    def clear_cache(self):
+        if not self.job:
+            self.segment_cache.clear()
+            self.statusBar().showMessage('Preview segment cache cleared')
+
+    def duration_changed(self, value):
+        self.seek.setRange(*(self.source_bounds if self.preview_mode=='source' and self.source_bounds else (0,value)))
+
+    def source_loaded(self, status):
+        if self.preview_mode=='source' and self.source_bounds and status==QMediaPlayer.MediaStatus.LoadedMedia:
+            self.seek.setRange(*self.source_bounds)
+            self.player.setPosition(self.source_bounds[0])
+            self.player.play()
+
+    def position_changed(self, value):
+        self.seek.setValue(value)
+        if self.preview_mode=='none':
+            return
+        if self.preview_mode=='source' and self.source_bounds:
+            if value < self.source_bounds[0]:
+                return
+            if value >= self.source_bounds[1]:
+                self.player.pause()
+                value = self.source_bounds[1]
+        self.set_playhead(value/1000+(self.source_offset if self.preview_mode=='source' else 0))
+
+    def set_playhead(self, value):
+        self.cursor = min(self.project.duration,max(0,value))
+        self.timecode.blockSignals(True)
+        self.timecode.setValue(self.cursor)
+        self.timecode.blockSignals(False)
+        self.timeline.set_position(self.cursor)
+
+    def seek_timeline(self, value):
+        if self.job:
+            return
+        value = round(value*self.project.fps)/self.project.fps
+        self.set_playhead(value)
+        if self.preview_mode=='project':
+            self.player.setPosition(round(self.cursor*1000))
+        elif self.preview_mode=='source' and self.source_bounds:
+            position = round((self.cursor-self.source_offset)*1000)
+            if self.source_bounds[0] <= position <= self.source_bounds[1]:
+                self.player.setPosition(position)
+            else:
+                self.player.pause()
+
+    def source_preview(self):
+        row = self.active_list().currentRow()
+        if row < 0 or self.job:
+            return
+        clip = self.active_entries()[row]
+        self.invalidate_preview()
+        self.preview_mode = 'source'
+        self.source_bounds = (round(clip.start*1000),round(clip.end*1000))
+        at = clip.at if self.active_kind=='audio' else sum(c.duration for c in self.project.clips[:row])
+        self.source_offset = at-clip.start
+        self.preview_label.setText('SOURCE • original clip only / Title, music, effects මෙහි නැහැ')
+        self.player.setSource(QUrl.fromLocalFile(clip.path))
+
+    def timeline_select(self, kind, row):
+        self.active_kind = kind
+        self.active_list().setCurrentRow(row)
+        self.activate(kind,row)
+
+    def move_audio(self, row, at):
+        if self.job or at==self.project.audio_clips[row].at:
+            return
+        self.checkpoint()
+        self.project.audio_clips[row].at = at
+        self.active_kind = 'audio'
+        self.refresh(row)
+
+    def reorder_video(self, row, destination):
+        if self.job or row==destination:
+            return
+        self.checkpoint()
+        self.project.clips.insert(destination,self.project.clips.pop(row))
+        self.active_kind = 'video'
+        self.refresh(destination)
+
+    def split_clip(self):
+        row = self.active_list().currentRow()
+        if row < 0 or self.job:
+            return
+        try:
+            candidate = deepcopy(self.project)
+            candidate.split(self.active_kind,row,self.cursor)
+            self.checkpoint()
+            self.project = candidate
+            self.refresh(row+1)
+        except (ValueError,IndexError) as error:
+            self.error(error)
 
     def active_list(self):
         return self.audio_clips if self.active_kind == 'audio' else self.clips
@@ -231,7 +387,10 @@ class Window(QMainWindow):
         self.clips.blockSignals(False)
         self.audio_clips.blockSignals(False)
         self.load_properties(selected)
-        self.info.setText(f'{len(self.project.clips)} video • {len(self.project.audio_clips)} audio • {self.project.duration:.2f} s\n{self.project.width} × {self.project.height} / {self.project.fps} FPS\nPreview: 480p render')
+        self.timecode.setMaximum(self.project.duration)
+        self.timeline.set_project(self.project,(self.active_kind,selected))
+        self.set_playhead(self.cursor)
+        self.info.setText(f'{len(self.project.clips)} video • {len(self.project.audio_clips)} audio • {self.project.duration:.2f} s\nExport: {self.project.width} × {self.project.height} / {self.project.fps} FPS')
         self.loading = False
 
     def select(self, row):
@@ -249,6 +408,8 @@ class Window(QMainWindow):
         other.setCurrentRow(-1)
         other.blockSignals(False)
         self.load_properties(row)
+        self.timeline.selection = (kind,row)
+        self.timeline.update()
 
     def load_properties(self, row):
         self.at.setEnabled(self.active_kind == 'audio')
@@ -367,7 +528,7 @@ class Window(QMainWindow):
             self.redo_stack.append(deepcopy(self.project))
             self.project = self.undo_stack.pop()
             self.dirty = True
-            self.player.setSource(QUrl())
+            self.invalidate_preview()
             self.refresh()
 
     def redo(self):
@@ -375,7 +536,7 @@ class Window(QMainWindow):
             self.undo_stack.append(deepcopy(self.project))
             self.project = self.redo_stack.pop()
             self.dirty = True
-            self.player.setSource(QUrl())
+            self.invalidate_preview()
             self.refresh()
 
     def confirm_discard(self):
@@ -388,7 +549,7 @@ class Window(QMainWindow):
 
     def new(self):
         if self.confirm_discard():
-            self.player.setSource(QUrl())
+            self.invalidate_preview()
             self.project, self.filename = Project([]), None
             self.undo_stack.clear()
             self.redo_stack.clear()
@@ -402,7 +563,7 @@ class Window(QMainWindow):
         if path:
             try:
                 project = Project.load(path)
-                self.player.setSource(QUrl())
+                self.invalidate_preview()
                 self.project, self.filename, self.dirty = project, path, False
                 self.undo_stack.clear()
                 self.redo_stack.clear()
@@ -451,6 +612,9 @@ class Window(QMainWindow):
 
     def preview(self):
         if not self.job:
+            if self.preview_mode=='project' and not self.player.source().isEmpty():
+                self.player.play()
+                return
             self.start_render(str(Path(self.cache.name) / f'preview-{time.time_ns()}.mp4'), True)
 
     def export(self):
@@ -468,14 +632,17 @@ class Window(QMainWindow):
             self.error('Import video or audio first / මුලින් Video හෝ Audio එකතු කරන්න')
             return
         self.change_title()
-        self.player.stop()
-        self.job = RenderJob(self.project, path, preview)
+        self.invalidate_preview()
+        self.job = RenderJob(self.project, path, preview,self.segment_cache,int(self.quality.currentText()[:-1]))
         self.job.progress.connect(self.render_progress)
         self.job.completed.connect(lambda target: self.render_completed(target, preview))
         self.job.failed.connect(self.error)
         self.job.finished.connect(self.render_finished)
         self.started = time.monotonic()
         self.editor.setEnabled(False)
+        self.timeline_scroll.setEnabled(False)
+        self.timecode.setEnabled(False)
+        self.split_button.setEnabled(False)
         for button, *_ in self.buttons:
             button.setEnabled(False)
         self.cancel.setEnabled(True)
@@ -490,6 +657,9 @@ class Window(QMainWindow):
 
     def render_completed(self, path, preview):
         if preview:
+            self.preview_mode = 'project'
+            self.source_bounds = None
+            self.preview_label.setText(f'PROJECT • {self.quality.currentText()} • title + mixed audio + effects')
             self.player.setSource(QUrl())
             for old in Path(self.cache.name).glob('preview-*.mp4'):
                 if str(old) != path:
@@ -506,6 +676,9 @@ class Window(QMainWindow):
         self.job.deleteLater()
         self.job = None
         self.editor.setEnabled(True)
+        self.timeline_scroll.setEnabled(True)
+        self.timecode.setEnabled(True)
+        self.split_button.setEnabled(True)
         for button, *_ in self.buttons:
             button.setEnabled(True)
         self.cancel.setEnabled(False)
@@ -518,6 +691,8 @@ class Window(QMainWindow):
         elif self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.player.pause()
         else:
+            if self.preview_mode=='source' and self.source_bounds and self.player.position()>=self.source_bounds[1]:
+                self.player.setPosition(self.source_bounds[0])
             self.player.play()
 
     def closeEvent(self, event):

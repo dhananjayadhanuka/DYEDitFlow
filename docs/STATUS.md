@@ -4,6 +4,8 @@ Implementation requested in chat on 2026-11-11. Starting workspace was empty.
 
 Initial feasibility prototype is in progress. No v1 claim, installer, GitHub repository or upload.
 
+This opening statement describes the initial session. A GitHub repository was subsequently created and the user authorized tested commits/pushes; see the latest entry below.
+
 Architecture: PySide6 UI and Qt audio/video playback of an FFmpeg-rendered preview. The same renderer normalizes trimmed clips, audio and fades and concatenates them for preview/export. Unicode titles are painted by Qt to a transparent overlay. This proves only a sequential render architecture; it does not establish interactive multitrack feasibility.
 
 ## Actual checks, 2026-11-11
@@ -30,3 +32,12 @@ User screenshots confirm successful dependency installation and a running native
 - `.venv\Scripts\python.exe -m unittest discover -s tests -v`: **11 tests passed, none skipped**. Real FFmpeg-generated red/blue video, 440 Hz original audio, 880 Hz WAV music and silent video were used. Tested playable H.264/AAC decoding, trim/order, preview/export dimensions and duration, both original and added frequencies in the mix, delayed audio silence/onset, volume/fade, black tail, pre-cancelled render, existing-output protection, audio UI import/edit/undo/redo/save, audio round-trip and v1 migration. Headless QApplication was used for UI logic.
 - Offscreen GUI layout snapshot generated at 1366×768; minimum width 1246 px. Offscreen font rendering displayed missing glyph boxes, so it does **not** verify native typography or Sinhala shaping. Native interactive visual/audio checks remain unverified.
 - Full v1, installers, clean-machine Windows compatibility, audible playback, actual hardware performance, and cancellation during an active encode remain unverified. Previous initial-session skipped-test notes above are historical, superseded by these executed checks.
+
+## Timeline and preview iteration — 2026-11-14
+
+- Added a scrollable graphical time ruler, sequential video lane, individual audio lanes, playhead/time entry, zoom, video drag/reorder, audio drag/move, and Ctrl+B split with undo/redo. Audio splits preserve timeline continuity and source trims. Faded clips require removing the fade before splitting to avoid changing their envelope silently.
+- Added source monitoring without project rendering; the monitor is explicitly labeled as original-only and enforces trim bounds. Composite project preview remains rendered, and no real-time multitrack claim is made.
+- Added 360p/480p/720p preview selection and disposable 1 GiB preview segment cache. Keys include media path/size/modification time and render settings. Exports bypass this cache. Full project preview replays without rerendering while unmodified. Cache disappears on app exit and can be cleared manually.
+- `.venv\Scripts\python.exe -m unittest discover -s tests -v`: **17 tests passed** on this Windows/Python 3.14.3 environment. New tests cover split continuity/validation, timeline pointer events, undo/redo, source seek/stop boundaries via mocked player, cache budget/invalidation, real cached renders and export bypass. A title-only edit reused both normalized video segments: execute calls dropped from 3 to 1 in the generated two-clip test. This is a work-count observation, not a hardware speed benchmark.
+- Native QA window with generated samples was launched and detected; Windows capture timed out on both initial and recovery attempts. Native visual/playback validation is therefore incomplete, not passed. No personal media was opened. Further interactive QA, performance measurements, transitions/video-layer compositing and installer validation remain outstanding.
+- The old external brief path no longer exists; product direction is retained in docs/ROADMAP.md from the supplied conversation. AGENTS.md now records the user's standing commit/push authorization.

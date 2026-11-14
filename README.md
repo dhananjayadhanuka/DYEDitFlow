@@ -17,9 +17,10 @@ python -m venv .venv
 1. Import video clips using the button or drop files into the window.
 2. Select a clip, set start/end seconds, volume and optional fade, then Apply.
    For music/voice recordings, use **Import audio** (MP3/WAV/AAC/M4A/FLAC/OGG/WMA). Select the audio row and set **Audio starts at** to its position in the project, then Apply. Trim start/end refer to the source recording, not the project position. Audio mixes with the video's original sound; reduce video volume or set it to zero to replace its sound. Multiple audio rows can overlap. Imported audio starts at zero by default. Audio ↑/↓ changes list order, not playback position.
-3. Change order with ↑/↓. Duplicate/Delete and Ctrl+Z/Ctrl+Y are available.
+3. Use the graphical timeline below the preview: click the ruler to position the playhead, drag video clips to reorder, or drag audio to change its start time. Each audio clip has a separate lane. The zoom slider changes time scale; scroll for longer projects. List ↑/↓, Duplicate/Delete and Ctrl+Z/Ctrl+Y remain available.
+   Select a clip, place the playhead inside it and use **Split / Ctrl+B**. Splits snap to project frames and preserve audio timing. Remove fades before splitting, then apply fades to the resulting clips; this avoids silently adding a new fade at the cut.
 4. Optionally add a Sinhala/English title shown across the whole video.
-5. Render preview: the complete edit is rendered at 480p before playback with audio. Edits invalidate the preview. This is not real-time multitrack playback.
+5. **Source ▶** plays the selected original clip directly, within its trim bounds, without rendering the whole project. This source monitor excludes titles, mixed music and effects. **Render preview** shows the complete edit including these changes. Select 360p/480p/720p independently of export size. Edits invalidate the project preview; unchanged normalized video segments are reused from a disposable session cache (1 GiB maximum). Changing preview quality or source file size/modification time invalidates matching cache entries. **Clear cache** releases cached segments. Exports always use original media. This remains rendered project playback, not a real-time multitrack compositor.
 6. Save an editable `.dyeproj`; source files are referenced and must stay available.
 7. Export to a **new** MP4 filename. Existing output files are preserved.
 
@@ -35,7 +36,7 @@ Sequential video clips; overlapping imported audio with timeline start/trim/volu
 
 ## Still required before v1
 
-True multitrack video compositing and interactive playback, split/move/zoom timeline, image import, subtitles, transforms and filters, transitions, proxy/cache controls, missing-media relinking, project ZIP packaging, recent projects, complete translations, layout persistence, settings migration, and further disk-space estimation. FFprobe is used if installed; the current development fallback reads FFmpeg metadata. An offline distribution must bundle a verified FFprobe build.
+True multitrack video compositing and interactive playback, image import, subtitles, transforms and filters, transitions, persistent proxy management, missing-media relinking, project ZIP packaging, recent projects, complete translations, layout persistence, settings migration, and further disk-space estimation. FFprobe is used if installed; the current development fallback reads FFmpeg metadata. An offline distribution must bundle a verified FFprobe build.
 
 There is no installer yet. Windows 10/11 clean-machine compatibility, performance on the owner's laptop, audible playback, Sinhala font appearance and preview/export parity need actual testing. The currently downloaded FFmpeg binary and Qt packages require redistribution/license review and notices before packaging. Do not distribute this development folder as an installer.
 

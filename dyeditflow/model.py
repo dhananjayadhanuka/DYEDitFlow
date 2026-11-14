@@ -1,4 +1,4 @@
-from dataclasses import dataclass, asdict, field
+from dataclasses import dataclass, asdict, field, replace
 from pathlib import Path
 import json
 import math
@@ -64,6 +64,24 @@ class Project:
             raise ValueError('Project supports at most 1000 video and 1000 audio clips')
         for clip in self.clips + self.audio_clips:
             clip.validate()
+
+    def split(self, kind, index, position):
+        entries = self.audio_clips if kind == 'audio' else self.clips
+        clip = entries[index]
+        at = clip.at if kind == 'audio' else sum(c.duration for c in entries[:index])
+        # All edit cursor positions snap to the project frame grid.
+        offset = round((position-at)*self.fps)/self.fps
+        if offset < 1/self.fps-1e-8 or clip.duration-offset < 1/self.fps-1e-8:
+            raise ValueError('Place the playhead inside the selected clip, at least one frame from each edge')
+        if clip.fade:
+            raise ValueError('Remove the fade before splitting; apply fades to the resulting clips afterwards')
+        left = replace(clip, end=clip.start+offset)
+        right = replace(clip, start=clip.start+offset)
+        if kind == 'audio':
+            right.at = clip.at+offset
+        left.validate()
+        right.validate()
+        entries[index:index+1] = [left,right]
 
     def save(self, filename):
         self.validate()

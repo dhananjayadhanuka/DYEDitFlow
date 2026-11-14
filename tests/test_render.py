@@ -149,6 +149,27 @@ class RenderTests(unittest.TestCase):
             window.dirty = False
             window.close()
 
+    def test_preview_cache_reuses_segments_but_export_uses_sources(self):
+        from dyeditflow.cache import PreviewCache
+        cache = PreviewCache(self.root/'cache')
+        project = Project([Clip(str(self.red),0,.6),Clip(str(self.blue),0,.6)])
+        first = Renderer(cache)
+        with patch.object(first,'execute',wraps=first.execute) as execute:
+            first.render(project,self.root/'first.mp4',preview=True,preview_height=360)
+            self.assertEqual(execute.call_count,3)
+        project.title='New title'
+        again = Renderer(cache)
+        with patch.object(again,'execute',wraps=again.execute) as execute:
+            again.render(project,self.root/'again.mp4',preview=True,preview_height=360)
+            self.assertEqual(execute.call_count,1)
+        self.assertEqual(cache.hits,2)
+        self.assertEqual(inspect_media(self.root/'again.mp4')['size'],(640,360))
+        export = Renderer(cache)
+        with patch.object(export,'execute',wraps=export.execute) as execute:
+            export.render(project,self.root/'export.mp4')
+            self.assertEqual(execute.call_count,3)
+        self.assertEqual(cache.hits,2)
+
 
 if __name__ == '__main__':
     unittest.main()
