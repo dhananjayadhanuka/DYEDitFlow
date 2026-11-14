@@ -1,5 +1,6 @@
 """Static UI translations; user-authored titles and filenames are never translated."""
 TEXT = {
+ 'Load selected area': ('Load selected area','හරි — තෝරාගත් කොටස Load කරන්න'),
  'Select range': ('Select area (drag)','අවශ්‍ය කොටස ඇද තෝරන්න'),
  'In': ('In','ආරම්භය'), 'Out': ('Out','අවසානය'),
  'Export range': ('Export range','තෝරාගත් කොටස Export'),

@@ -65,7 +65,6 @@ class Timeline(QWidget):
         start,end=sorted((self.range_anchor,value))
         self.selection_range=(start,end)
         self.range_changed.emit(start,end)
-        self.seeked.emit(value)
         self.update()
 
     def rectangles(self):

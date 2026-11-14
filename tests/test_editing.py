@@ -320,6 +320,8 @@ class EditingTests(unittest.TestCase):
         with patch.object(window,'preview') as preview:
             QTest.mousePress(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(200,45))
             QTest.mouseRelease(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(350,45))
+            preview.assert_not_called()
+            window.range_load.click()
             preview.assert_called_once()
         self.assertFalse(window.range_mode.isChecked())
         self.assertEqual((window.range_start.value(),window.range_end.value()),(2,5))
@@ -380,3 +382,19 @@ class EditingTests(unittest.TestCase):
             self.assertEqual(window.preview_mode,'none')
         finally:
             window.player=original
+
+    def test_pending_range_edits_do_not_load_sources_or_start_rendering(self):
+        window=self.window()
+        window.project=Project([Clip(str(self.source),0,20)])
+        window.refresh()
+        with patch.object(window,'open_source') as source,patch.object(window,'launch_job') as launch:
+            for start,end in ((2,5),(3,8),(4,9)):
+                window.set_range(start,end)
+                window.range_finished()
+                window.seek_timeline(start+1)
+            source.assert_not_called()
+            launch.assert_not_called()
+            self.assertIsNone(window.job)
+            window.range_load.click()
+            launch.assert_called_once()
+            self.assertEqual(launch.call_args.args[0].project.duration,5)

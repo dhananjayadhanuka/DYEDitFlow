@@ -322,6 +322,9 @@ class Window(QMainWindow):
         self.range_info=QLabel('')
         range_bar.addWidget(self.range_info)
         range_bar.addStretch()
+        self.range_load=QPushButton('Load selected area')
+        self.range_load.clicked.connect(self.load_selected_area)
+        range_bar.addWidget(self.range_load)
         self.range_export=QPushButton('Export range')
         self.range_export.clicked.connect(self.export_range)
         range_bar.addWidget(self.range_export)
@@ -484,6 +487,8 @@ class Window(QMainWindow):
         if bounds:
             value=min(bounds[1],max(bounds[0],value))
         self.set_playhead(value)
+        if bounds and self.render_bounds!=bounds:
+            return  # Selection is pending: do not load/decode until explicitly confirmed.
         if self.preview_mode=='project':
             origin=self.render_bounds[0] if self.render_bounds else 0
             self.range_ended=False
@@ -888,9 +893,10 @@ class Window(QMainWindow):
         self.timeline.set_range(start,end)
         valid=round(end*self.project.fps)>round(start*self.project.fps)
         bounds=(start,end) if valid else None
-        if self.preview_mode=='project' and self.render_bounds!=bounds:
+        if self.preview_mode in ('project','source') and self.render_bounds!=bounds:
             self.invalidate_preview()
         self.range_export.setEnabled(valid)
+        self.range_load.setEnabled(valid)
         self.range_info.setText(self.t(f'Selected: {max(0,end-start):.3f} s',f'තෝරාගත් කාලය: {max(0,end-start):.3f} s'))
 
     def selected_bounds(self):
@@ -901,7 +907,11 @@ class Window(QMainWindow):
         self.range_mode.setChecked(False)
         bounds=self.selected_bounds()
         if bounds:
-            self.seek_timeline(bounds[0])
+            self.set_playhead(bounds[0])
+            self.statusBar().showMessage(self.t('Adjust the selection, then click Load selected area when ready','කොටස නිවැරදිව තෝරා අවසන් වූ පසු Load selected area ඔබන්න'))
+
+    def load_selected_area(self):
+        if self.selected_bounds() and not self.job:
             self.preview()
 
     def export_range(self):

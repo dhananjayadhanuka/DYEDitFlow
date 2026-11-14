@@ -76,4 +76,10 @@ Mouse range completion now exits selection mode and automatically prepares/plays
 
 Full suite: **31 tests passed**. Added automatic-selection-completion dispatch checks and a selected-preview regression covering extracted duration/source trim, original/local time mapping, bounded seek, stop at Out, late-position suppression at end, replay and invalidation. Existing real selected-range video/audio export and Qt source-decoding tests remain passing; selected-area playback state assertions use a mocked player.
 
+### Explicit load confirmation (supersedes automatic playback above)
+
+Per the owner's correction, range dragging/handle adjustments and selection completion no longer trigger decoding, rendering or playback. Added Load selected area as the explicit confirmation action. Pending-area clicks move only the playhead; they cannot open source media. After confirmation the existing bounded playback/seek behavior applies. Changing the selection returns to pending. Explicit Play/Render preview actions can also request preview work; no work starts merely from changing selection.
+
+Added a regression that repeatedly changes/selects/seeks a pending area, asserts zero source loads/worker starts, then verifies one correctly trimmed preview job after Load selected area. Full suite passed 31 tests before adding this regression; the subsequent targeted UI suite passed all 15 tests including the new regression. No native interactive test is claimed.
+
 Validation: full suite **30 tests passed**; subsequent targeted UI suite **13 passed** after the final live-range-preview and scrolling changes. Added drag/handle/default-English/export-wiring checks, non-mutating multi-clip/music range slicing and real MP4 range export with expected red/blue frames, one-second duration and retained music. Earlier source seek/export tests still pass. No claim of native visual QA or full CapCut feature parity is made. Prior commit b1e5250 was local-only after GitHub returned an empty reply; push status is reported separately in chat after attempting synchronization.
