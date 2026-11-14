@@ -10,6 +10,8 @@ On this computer, dependencies are now installed. Close/reopen the app using `ru
 
 The app starts in **English** on every launch. Select **Sinhala** from the language control when needed.
 
+Clip editing tools now live in a fixed horizontal row immediately above the timeline: selected-clip label, playhead time, Split, previous/next, Duplicate, Delete, Mute/Unmute, Trim area, Text, Voice (source-audio separation), Undo/Redo and zoom. Click the intended clip first; unavailable tools are disabled. The row stays outside the movable/scrollable media/property panels. On narrow windows, the tool and area-control rows scroll horizontally rather than forcing controls off-screen. Previous/next reorder video clips; audio/text move one project frame per click. Text deletion targets the selected text, not the previous media clip.
+
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt

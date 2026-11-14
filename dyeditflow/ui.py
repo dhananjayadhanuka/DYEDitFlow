@@ -178,12 +178,6 @@ class Window(QMainWindow):
         help_text = QLabel('Import: දැනට තිබෙන file එක තෝරන්න.\nSave project: නැවත edit කිරීමට .dyeproj\nExport video: බලන්න / share කරන්න .mp4')
         help_text.setWordWrap(True)
         left.addWidget(help_text)
-        row = QHBoxLayout()
-        for name, callback in [('↑', lambda: self.move(-1)), ('↓', lambda: self.move(1)), ('Duplicate', self.duplicate), ('Delete', self.delete)]:
-            b = QPushButton(name)
-            b.clicked.connect(callback)
-            row.addWidget(b)
-        left.addLayout(row)
         parts_row=QHBoxLayout()
         self.export_clip_button=QPushButton('Export selected clip')
         self.export_clip_button.clicked.connect(lambda:self.export_parts(True))
@@ -320,23 +314,42 @@ class Window(QMainWindow):
         split.addWidget(properties_scroll)
         split.setSizes([280, 580, 290])
         self.editor = split
-        edit_bar = QHBoxLayout()
-        layout.addLayout(edit_bar)
+        self.clip_tools=QWidget()
+        edit_bar = QHBoxLayout(self.clip_tools)
+        edit_bar.setContentsMargins(0,2,0,2)
+        self.clip_tools_scroll=QScrollArea()
+        self.clip_tools_scroll.setWidgetResizable(True)
+        self.clip_tools_scroll.setWidget(self.clip_tools)
+        self.clip_tools_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.clip_tools_scroll.setFixedHeight(58)
+        layout.addWidget(self.clip_tools_scroll)
+        self.clip_selection_label=QLabel('No clip selected')
+        self.clip_selection_label.setFixedWidth(115)
+        edit_bar.addWidget(self.clip_selection_label)
         self.timecode = QDoubleSpinBox()
         self.timecode.setDecimals(3)
         self.timecode.setSuffix(' s')
+        self.timecode.setMaximumWidth(90)
         self.timecode.valueChanged.connect(self.seek_timeline)
         edit_bar.addWidget(QLabel('Playhead'))
         edit_bar.addWidget(self.timecode)
         self.split_button = QPushButton('Split / වෙන් කරන්න (Ctrl+B)')
+        self.split_button.setToolTip('Split the selected video/audio clip at the playhead (Ctrl+B)')
         self.split_button.clicked.connect(self.split_clip)
         edit_bar.addWidget(self.split_button)
+        self.clip_buttons={}
+        for name in ('←','→','Duplicate','Delete','Mute','Trim area','Text','Voice','Undo','Redo'):
+            button=QPushButton(name)
+            button.setToolTip({'←':'Move video order left / nudge audio or text one frame earlier','→':'Move video order right / nudge audio or text one frame later','Trim area':'Keep only the selected area in the targeted clip','Voice':'Separate the selected video soundtrack into an audio clip'}.get(name,name))
+            button.clicked.connect(lambda checked=False,action=name:self.clip_action(action))
+            self.clip_buttons[name]=button
+            edit_bar.addWidget(button)
         edit_bar.addStretch()
         edit_bar.addWidget(QLabel('Timeline zoom'))
         self.zoom = QSlider(Qt.Orientation.Horizontal)
         self.zoom.setRange(5,200)
         self.zoom.setValue(50)
-        self.zoom.setMaximumWidth(180)
+        self.zoom.setMaximumWidth(85)
         edit_bar.addWidget(self.zoom)
         self.timeline = Timeline()
         self.timeline.selected.connect(self.timeline_select)
@@ -387,10 +400,13 @@ class Window(QMainWindow):
         clear_range=QPushButton('Clear range')
         clear_range.clicked.connect(lambda:self.set_range(0,0))
         range_bar.addWidget(clear_range)
-        layout.addWidget(self.range_tools)
+        self.range_tools_scroll=QScrollArea()
+        self.range_tools_scroll.setWidgetResizable(True)
+        self.range_tools_scroll.setWidget(self.range_tools)
+        self.range_tools_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.range_tools_scroll.setFixedHeight(58)
         # Keep area selection above the timeline, reachable on 1366x768 screens.
-        layout.removeWidget(self.range_tools)
-        layout.insertWidget(layout.indexOf(self.timeline_scroll),self.range_tools)
+        layout.insertWidget(layout.indexOf(self.timeline_scroll),self.range_tools_scroll)
         bottom = QHBoxLayout()
         self.progress = QProgressBar()
         bottom.addWidget(self.progress)
@@ -454,6 +470,7 @@ class Window(QMainWindow):
         self.update_preview_label()
         self.statusBar().clearMessage()
         self.range_values_changed()
+        self.update_clip_tools()
         self.notice.setText('මුල් prototype එක • Video clips අනුපිළිවෙළට trim කර, preview සහ export කරන්න.' if self.language == 'si' else 'Development prototype • Sequential video trimming, rendered preview and export.')
 
     def set_theme(self):
@@ -467,6 +484,65 @@ class Window(QMainWindow):
         self.invalidate_preview()
         self.progress.setValue(0)
         self.statusBar().showMessage(self.t('Project changed — render preview again','Project එක වෙනස් කළා — Preview නැවත හදන්න'))
+        self.update_clip_tools()
+
+    def clip_target(self):
+        kind,index=self.timeline.selection
+        entries={'video':self.project.clips,'audio':self.project.audio_clips,'text':self.project.text_clips}.get(kind,[])
+        return (kind,index,entries[index]) if 0<=index<len(entries) else (None,-1,None)
+
+    def update_clip_tools(self):
+        if not hasattr(self,'clip_buttons') or not hasattr(self,'timeline'):
+            return
+        kind,index,clip=self.clip_target()
+        busy=self.job is not None
+        if clip is None:
+            self.clip_selection_label.setText(self.t('No clip selected','Clip එකක් තෝරන්න'))
+            self.clip_selection_label.setToolTip('')
+        else:
+            name=clip.text if kind=='text' else Path(clip.path).name
+            self.clip_selection_label.setText(f'{kind.upper()} {index+1}: {name[:9]}…')
+            self.clip_selection_label.setToolTip(name)
+        self.split_button.setEnabled(not busy and kind in ('video','audio'))
+        for name,button in self.clip_buttons.items():
+            enabled=clip is not None
+            if name=='Text': enabled=True
+            elif name=='Voice': enabled=kind=='video'
+            elif name=='Mute': enabled=kind in ('video','audio')
+            elif name=='Trim area': enabled=kind in ('video','audio') and self.selected_bounds() is not None and not self.scope_all.isChecked()
+            elif name=='Undo': enabled=bool(self.undo_stack)
+            elif name=='Redo': enabled=bool(self.redo_stack)
+            button.setEnabled(enabled and not busy)
+        self.clip_buttons['Mute'].setText(self.t('Unmute','හඬ දමන්න') if clip and getattr(clip,'muted',False) else self.t('Mute','නිහඬ කරන්න'))
+
+    def clip_action(self,action):
+        if self.job:
+            return
+        if action=='Undo': self.undo(); return
+        if action=='Redo': self.redo(); return
+        if action=='Text': self.edit_timed_text(True); return
+        kind,index,clip=self.clip_target()
+        if clip is None:
+            return
+        if action=='Delete':
+            self.delete_text() if kind=='text' else self.delete()
+        elif action=='Duplicate':
+            if kind=='text':
+                self.checkpoint()
+                self.project.text_clips.insert(index+1,deepcopy(clip))
+                self.refresh()
+                self.text_list.setCurrentRow(index+1)
+                self.select_text(index+1)
+            else: self.duplicate()
+        elif action=='Mute' and kind in ('video','audio'):
+            self.toggle_mute(not clip.muted)
+        elif action=='Voice' and kind=='video': self.detach_audio()
+        elif action=='Trim area': self.keep_piece()
+        elif action in ('←','→'):
+            delta=-1 if action=='←' else 1
+            if kind=='video': self.move(delta)
+            elif kind=='audio': self.move_audio(index,max(0,clip.at+delta/self.project.fps))
+            else: self.move_text(index,max(0,clip.at+delta/self.project.fps))
 
     def invalidate_preview(self, *_):
         self.preview_mode = 'none'
@@ -676,6 +752,7 @@ class Window(QMainWindow):
         self.set_playhead(self.cursor)
         self.info.setText(f'{len(self.project.clips)} video • {len(self.project.audio_clips)} audio • {self.project.duration:.2f} s\nExport: {self.project.width} × {self.project.height} / {self.project.fps} FPS')
         self.loading = False
+        self.update_clip_tools()
 
     def select(self, row):
         self.activate('video', row)
@@ -702,6 +779,7 @@ class Window(QMainWindow):
                 self.scope_all.setChecked(False)
                 self.scope_all.blockSignals(False)
             self.update_scope_limits(changed)
+        self.update_clip_tools()
 
     def load_properties(self, row):
         for widget in (self.start,self.end,self.volume,self.fade):
@@ -827,6 +905,7 @@ class Window(QMainWindow):
             self.text_end.setValue(text.end)
             self.timeline.selection=('text',row)
             self.timeline.update()
+            self.update_clip_tools()
 
     def focus_text(self,row):
         if not 0<=row<len(self.project.text_clips):
@@ -1141,6 +1220,7 @@ class Window(QMainWindow):
         self.range_load.setEnabled(valid)
         self.range_keep.setEnabled(valid and not self.scope_all.isChecked() and self.scope_index>=0)
         self.range_info.setText(self.t(f'Selected: {max(0,end-start):.3f} s',f'තෝරාගත් කාලය: {max(0,end-start):.3f} s'))
+        self.update_clip_tools()
 
     def selected_bounds(self):
         start,end=self.range_start.value(),self.range_end.value()
@@ -1228,6 +1308,7 @@ class Window(QMainWindow):
         self.timecode.setEnabled(False)
         self.split_button.setEnabled(False)
         self.range_tools.setEnabled(False)
+        self.clip_tools.setEnabled(False)
         for button, *_ in self.buttons:
             button.setEnabled(False)
         self.cancel.setEnabled(True)
@@ -1268,9 +1349,11 @@ class Window(QMainWindow):
         self.timecode.setEnabled(True)
         self.split_button.setEnabled(True)
         self.range_tools.setEnabled(True)
+        self.clip_tools.setEnabled(True)
         for button, *_ in self.buttons:
             button.setEnabled(True)
         self.cancel.setEnabled(False)
+        self.update_clip_tools()
 
     def play(self):
         if self.job or isinstance(QApplication.focusWidget(), QLineEdit):
