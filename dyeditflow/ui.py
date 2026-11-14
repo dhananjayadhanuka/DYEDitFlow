@@ -4,6 +4,10 @@ import os
 import tempfile
 import time
 
+# This laptop reported unsupported D3D11 VP9 hardware decoding. Use Qt's
+# documented software-decoding policy unless the launcher explicitly overrides it.
+os.environ.setdefault('QT_FFMPEG_DECODING_HW_DEVICE_TYPES', ',')
+
 from PySide6.QtCore import Qt, QThread, Signal, QUrl, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
@@ -161,7 +165,11 @@ class Window(QMainWindow):
         for button in (self.export_clip_button,self.export_parts_button):
             button.setToolTip('Standalone video clips: source sound, trim, mute, volume/fades and title. Added music tracks are not included.')
         left.addLayout(parts_row)
-        split.addWidget(media)
+        media_scroll=QScrollArea()
+        media_scroll.setWidgetResizable(True)
+        media_scroll.setWidget(media)
+        media_scroll.setMinimumWidth(240)
+        split.addWidget(media_scroll)
         center = QWidget()
         center_layout = QVBoxLayout(center)
         self.preview_label = QLabel('Preview / වීඩියෝ පෙරදසුන')
@@ -184,12 +192,12 @@ class Window(QMainWindow):
         center_layout.addWidget(self.preview_tools)
         self.video = PreviewVideo()
         self.video.clicked.connect(self.play)
-        self.video.setMinimumSize(320, 240)
+        self.video.setMinimumSize(320, 180)
         self.player.setVideoOutput(self.video)
         center_layout.addWidget(self.video, 1)
         self.blank_preview = QLabel('')
         self.blank_preview.setStyleSheet('background: black;')
-        self.blank_preview.setMinimumSize(320,240)
+        self.blank_preview.setMinimumSize(320,180)
         self.blank_preview.hide()
         center_layout.addWidget(self.blank_preview,1)
         playback = QHBoxLayout()
@@ -318,6 +326,9 @@ class Window(QMainWindow):
         clear_range.clicked.connect(lambda:self.set_range(0,0))
         range_bar.addWidget(clear_range)
         layout.addWidget(self.range_tools)
+        # Keep area selection above the timeline, reachable on 1366x768 screens.
+        layout.removeWidget(self.range_tools)
+        layout.insertWidget(layout.indexOf(self.timeline_scroll),self.range_tools)
         bottom = QHBoxLayout()
         self.progress = QProgressBar()
         bottom.addWidget(self.progress)

@@ -235,12 +235,14 @@ class RenderTests(unittest.TestCase):
         window.recovery=self.root/'seek-recovery.dyeproj'
         sink=QVideoSink()
         window.player.setVideoSink(sink)
-        window.project=Project([Clip(str(self.red),.1,.9),Clip(str(self.blue),.1,.9)])
+        vp9=self.root/'vp9.webm'
+        self.ffmpeg('-i',str(self.red),'-an','-c:v','libvpx-vp9','-deadline','realtime','-cpu-used','8',str(vp9))
+        window.project=Project([Clip(str(self.red),.1,.9),Clip(str(self.blue),.1,.9),Clip(str(vp9),.1,.9)])
         window.refresh()
         frames=[]
         sink.videoFrameChanged.connect(lambda frame:frames.append(frame.toImage()) if frame.isValid() else None)
         try:
-            for position,channel in [(.3,'red'),(.5,'red'),(.2,'red'),(1.1,'blue'),(.2,'red')]:
+            for position,channel in [(.3,'red'),(.5,'red'),(.2,'red'),(1.1,'blue'),(.2,'red'),(1.9,'red')]:
                 frames.clear()
                 window.seek_timeline(position)
                 deadline=time.monotonic()+5
@@ -259,7 +261,7 @@ class RenderTests(unittest.TestCase):
                 self.assertEqual(window.player.playbackState(),QMediaPlayer.PlaybackState.PausedState)
                 QTest.qWait(200)
                 self.assertAlmostEqual(window.cursor,position,delta=.04)
-                expected=(position if position<.8 else position-.8)+.1
+                expected=position-math.floor(position/.8)*.8+.1
                 self.assertAlmostEqual(window.player.position()/1000,expected,delta=.06)
         finally:
             window.dirty=False

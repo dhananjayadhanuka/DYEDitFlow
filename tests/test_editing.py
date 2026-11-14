@@ -309,6 +309,9 @@ class EditingTests(unittest.TestCase):
 
     def test_range_drag_handles_default_english_and_export_wiring(self):
         window=self.window()
+        self.assertLessEqual(window.minimumSizeHint().height(),680)
+        layout=window.centralWidget().layout()
+        self.assertLess(layout.indexOf(window.range_tools),layout.indexOf(window.timeline_scroll))
         self.assertEqual(window.language,'en')
         self.assertEqual(window.lang.currentText(),'English')
         window.project=Project([Clip(str(self.source),0,10)])

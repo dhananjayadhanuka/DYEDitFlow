@@ -1,6 +1,6 @@
 """Static UI translations; user-authored titles and filenames are never translated."""
 TEXT = {
- 'Select range': ('Select range','අවශ්‍ය කොටස තෝරන්න'),
+ 'Select range': ('Select area (drag)','අවශ්‍ය කොටස ඇද තෝරන්න'),
  'In': ('In','ආරම්භය'), 'Out': ('Out','අවසානය'),
  'Export range': ('Export range','තෝරාගත් කොටස Export'),
  'Clear range': ('Clear range','තේරීම ඉවත් කරන්න'),
@@ -17,7 +17,7 @@ TEXT = {
  'Import: දැනට තිබෙන file එක තෝරන්න.\nSave project: නැවත edit කිරීමට .dyeproj\nExport video: බලන්න / share කරන්න .mp4': ('Import: select an existing file.\nSave project: editable .dyeproj\nExport video: playable / shareable .mp4','Import: දැනට තිබෙන file එක තෝරන්න.\nSave project: නැවත edit කිරීමට .dyeproj\nExport video: බලන්න / share කරන්න .mp4'),
  'Properties / සැකසුම්': ('Properties','සැකසුම්'),
  'Apply trim / සැකසුම් යොදන්න': ('Apply changes','වෙනස්කම් යොදන්න'),
- 'Split / වෙන් කරන්න (Ctrl+B)': ('Split (Ctrl+B)','වෙන් කරන්න (Ctrl+B)'),
+ 'Split / වෙන් කරන්න (Ctrl+B)': ('Split at playhead (Ctrl+B)','Playhead තැනින් වෙන් කරන්න (Ctrl+B)'),
  'Cancel / නවත්වන්න': ('Cancel','නවත්වන්න'),
  'Duplicate': ('Duplicate','පිටපත් කරන්න'), 'Delete': ('Delete','මකන්න'),
  'Source ▶': ('Source ▶','මුල් clip එක ▶'), 'Clear cache': ('Clear cache','Cache හිස් කරන්න'),

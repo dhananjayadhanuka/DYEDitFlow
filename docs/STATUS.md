@@ -64,4 +64,10 @@ Added Select range mode, bidirectional mouse-drag selection, teal interval overl
 
 App launches in English by default; manual Sinhala switching remains supported. Wrapped Properties in a scrolling pane so added controls do not force a tall window on small laptop displays.
 
+### Follow-up for the owner's 1366×768 screenshot
+
+The native screenshot exposed another height constraint from the media list, with Qt reporting a minimum window height around 770 and selection controls below the visible region. Wrapped the media library in a scrolling pane too, reduced the preview minimum height to 180, and moved the area-selection row above the timeline. Automated layout checks now assert minimum height <=680 and the control order. Renamed the controls Select area (drag) and Split at playhead so selection and cutting are distinguished.
+
+The screenshot also showed VP9 D3D11 initialization failure. Qt software decoding is now the default via QT_FFMPEG_DECODING_HW_DEVICE_TYPES=, before Qt imports, respecting any explicit launcher override. This uses the documented [Qt configuration](https://doc.qt.io/qt-6/advanced-ffmpeg-configuration.html) and is a compatibility measure, not a speed claim. Extended the real Qt seek test with a generated VP9 WebM source; paused frames and positions decode successfully. Full suite: **30 passed**. The owner's long VP9 file and native interactive layout are still not directly tested.
+
 Validation: full suite **30 tests passed**; subsequent targeted UI suite **13 passed** after the final live-range-preview and scrolling changes. Added drag/handle/default-English/export-wiring checks, non-mutating multi-clip/music range slicing and real MP4 range export with expected red/blue frames, one-second duration and retained music. Earlier source seek/export tests still pass. No claim of native visual QA or full CapCut feature parity is made. Prior commit b1e5250 was local-only after GitHub returned an empty reply; push status is reported separately in chat after attempting synchronization.
