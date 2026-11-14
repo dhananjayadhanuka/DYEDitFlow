@@ -223,6 +223,26 @@ class RenderTests(unittest.TestCase):
         self.assertLess(levels[1],180)
         self.assertGreater(levels[2],220)
 
+    def test_independent_audio_range_exports_wav_without_video_or_other_sound(self):
+        project=Project([Clip(str(self.red),0,1)],audio_clips=[AudioClip(str(self.tone),0,1,at=10)])
+        clip=project.selected_piece('audio',0,10.2,10.8)
+        target=self.root/'voice.wav'
+        Renderer().render_audio(clip,target)
+        meta=inspect_media(target)
+        self.assertFalse(meta['video'])
+        self.assertAlmostEqual(meta['duration'],.6,delta=.01)
+        samples=self.samples(target)
+        self.assertGreater(self.rms(samples,.1,.4),1000)
+        window=samples[4800:9600]
+        def energy(freq):
+            return math.hypot(sum(v*math.cos(2*math.pi*freq*i/48000) for i,v in enumerate(window)),sum(v*math.sin(2*math.pi*freq*i/48000) for i,v in enumerate(window)))/len(window)
+        self.assertGreater(energy(880),1000)
+        self.assertLess(energy(440),50)
+        before=target.read_bytes()
+        with self.assertRaises(ValueError):
+            Renderer().render_audio(clip,target)
+        self.assertEqual(target.read_bytes(),before)
+
     def test_muted_audio_and_video_export_silence_without_removing_picture(self):
         project=Project([Clip(str(self.red),0,.8,muted=True)], audio_clips=[AudioClip(str(self.tone),0,.8,muted=True)])
         output=self.root/'muted.mp4'

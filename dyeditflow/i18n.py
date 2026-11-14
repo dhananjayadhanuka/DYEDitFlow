@@ -1,5 +1,8 @@
 """Static UI translations; user-authored titles and filenames are never translated."""
 TEXT = {
+ 'All tracks': ('All tracks','සියලු tracks'),
+ 'Keep this piece': ('Keep this piece','මේ කොටස පමණක් තබන්න'),
+ 'Export selected audio (WAV)': ('Export selected audio (WAV)','තෝරාගත් Audio Export (WAV)'),
  'Separate source audio': ('Separate source audio','මුල් හඬ වෙනම වෙන් කරන්න'),
  'Timed text clips': ('Timed text clips','වේලාවට පෙන්වන Text clips'),
  'Text starts at': ('Text starts at','Text ආරම්භය'),

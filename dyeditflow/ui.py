@@ -1,4 +1,5 @@
 from copy import deepcopy
+from dataclasses import replace
 from pathlib import Path
 import os
 import tempfile
@@ -77,6 +78,24 @@ class PartsJob(QThread):
             self.failed.emit(f'{error}\nCompleted files: {len(self.exporter.completed)}\n'+'\n'.join(self.exporter.completed))
 
 
+class AudioExportJob(QThread):
+    progress=Signal(float)
+    completed=Signal(str)
+    failed=Signal(str)
+
+    def __init__(self,clip,path):
+        super().__init__()
+        self.clip,self.path=deepcopy(clip),path
+        self.renderer=Renderer()
+
+    def run(self):
+        try:
+            self.renderer.render_audio(self.clip,self.path,self.progress.emit)
+            self.completed.emit(self.path)
+        except Exception as error:
+            self.failed.emit(str(error))
+
+
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -98,6 +117,8 @@ class Window(QMainWindow):
         self.cursor = 0
         self.render_bounds=None
         self.range_ended=False
+        self.scope_kind='video'
+        self.scope_index=-1
         self.recovery = Path(os.environ.get('LOCALAPPDATA', tempfile.gettempdir())) / 'DYEDitFlow' / 'recovery.dyeproj'
         self.resize(1150, 760)
         self.setAcceptDrops(True)
@@ -151,6 +172,9 @@ class Window(QMainWindow):
         self.audio_clips = QListWidget()
         self.audio_clips.currentRowChanged.connect(self.select_audio)
         left.addWidget(self.audio_clips)
+        export_audio=QPushButton('Export selected audio (WAV)')
+        export_audio.clicked.connect(self.export_audio)
+        left.addWidget(export_audio)
         help_text = QLabel('Import: දැනට තිබෙන file එක තෝරන්න.\nSave project: නැවත edit කිරීමට .dyeproj\nExport video: බලන්න / share කරන්න .mp4')
         help_text.setWordWrap(True)
         left.addWidget(help_text)
@@ -334,6 +358,11 @@ class Window(QMainWindow):
         self.range_mode=QCheckBox('Select range')
         self.range_mode.toggled.connect(lambda checked:setattr(self.timeline,'select_range',checked))
         range_bar.addWidget(self.range_mode)
+        self.scope_label=QLabel('Video')
+        range_bar.addWidget(self.scope_label)
+        self.scope_all=QCheckBox('All tracks')
+        self.scope_all.toggled.connect(lambda:self.update_scope_limits(True))
+        range_bar.addWidget(self.scope_all)
         self.range_start=QDoubleSpinBox()
         self.range_end=QDoubleSpinBox()
         for label,spin in [('In',self.range_start),('Out',self.range_end)]:
@@ -348,6 +377,9 @@ class Window(QMainWindow):
         self.range_load=QPushButton('Load selected area')
         self.range_load.clicked.connect(self.load_selected_area)
         range_bar.addWidget(self.range_load)
+        self.range_keep=QPushButton('Keep this piece')
+        self.range_keep.clicked.connect(self.keep_piece)
+        range_bar.addWidget(self.range_keep)
         self.range_export=QPushButton('Export range')
         self.range_export.clicked.connect(self.export_range)
         range_bar.addWidget(self.range_export)
@@ -634,13 +666,11 @@ class Window(QMainWindow):
         self.load_properties(selected)
         self.timecode.setMaximum(self.project.duration)
         self.timeline.set_project(self.project,(self.active_kind,selected))
-        self.range_start.blockSignals(True)
-        self.range_end.blockSignals(True)
-        self.range_start.setMaximum(self.project.video_duration)
-        self.range_end.setMaximum(self.project.video_duration)
-        self.range_start.blockSignals(False)
-        self.range_end.blockSignals(False)
-        self.range_values_changed()
+        scope_changed=False
+        if selected>=0 and self.active_kind in ('video','audio'):
+            scope_changed=(self.scope_kind,self.scope_index)!=(self.active_kind,selected)
+            self.scope_kind,self.scope_index=self.active_kind,selected
+        self.update_scope_limits(scope_changed)
         self.set_playhead(self.cursor)
         self.info.setText(f'{len(self.project.clips)} video • {len(self.project.audio_clips)} audio • {self.project.duration:.2f} s\nExport: {self.project.width} × {self.project.height} / {self.project.fps} FPS')
         self.loading = False
@@ -662,6 +692,14 @@ class Window(QMainWindow):
         self.load_properties(row)
         self.timeline.selection = (kind,row)
         self.timeline.update()
+        if hasattr(self,'scope_all'):
+            changed=(self.scope_kind,self.scope_index)!=(kind,row)
+            self.scope_kind,self.scope_index=kind,row
+            if changed:
+                self.scope_all.blockSignals(True)
+                self.scope_all.setChecked(False)
+                self.scope_all.blockSignals(False)
+            self.update_scope_limits(changed)
 
     def load_properties(self, row):
         for widget in (self.start,self.end,self.volume,self.fade):
@@ -1002,6 +1040,84 @@ class Window(QMainWindow):
             spin.blockSignals(False)
         self.range_values_changed()
 
+    def update_scope_limits(self,clear=False):
+        kind='project' if self.scope_all.isChecked() else self.scope_kind
+        index=self.scope_index
+        start,end=0,self.project.video_duration
+        if kind=='audio':
+            if 0<=index<len(self.project.audio_clips):
+                clip=self.project.audio_clips[index]
+                start,end=clip.at,clip.at+clip.duration
+            else:
+                start,end=0,0
+        elif kind=='video' and 0<=index<len(self.project.clips):
+            start=sum(c.duration for c in self.project.clips[:index])
+            end=start+self.project.clips[index].duration
+        self.timeline.range_scope=kind
+        self.timeline.range_index=index
+        self.timeline.range_limits=(start,end)
+        self.scope_label.setText(self.t('All tracks','සියලු tracks') if kind=='project' else (f'Audio {index+1}' if kind=='audio' else 'Video'))
+        for spin in (self.range_start,self.range_end):
+            spin.blockSignals(True)
+            spin.setRange(start,end)
+            if clear:
+                spin.setValue(start)
+            spin.blockSignals(False)
+        self.range_values_changed()
+
+    def selection_project(self):
+        start,end=self.selected_bounds() or (0,0)
+        if self.scope_all.isChecked():
+            return self.project.extract_range(start,end)
+        kind,index=self.scope_kind,self.scope_index
+        if kind=='video' and index<0:
+            result=self.project.extract_range(start,end)
+            result.audio_clips=[]
+            result.text_clips=[]
+            result.title=''
+            return result
+        piece=self.project.selected_piece(kind,index,start,end)
+        if kind=='audio':
+            return Project([],width=self.project.width,height=self.project.height,fps=self.project.fps,audio_clips=[replace(piece,at=0)])
+        return Project([piece],width=self.project.width,height=self.project.height,fps=self.project.fps)
+
+    def keep_piece(self):
+        if self.job or self.scope_all.isChecked() or not self.selected_bounds():
+            return
+        try:
+            piece=self.project.selected_piece(self.scope_kind,self.scope_index,*self.selected_bounds())
+            self.checkpoint()
+            entries=self.project.audio_clips if self.scope_kind=='audio' else self.project.clips
+            entries[self.scope_index]=piece
+            self.active_kind=self.scope_kind
+            self.refresh(self.scope_index)
+            self.set_range(piece.at if self.scope_kind=='audio' else 0,piece.at if self.scope_kind=='audio' else 0)
+        except (ValueError,IndexError) as error:
+            self.error(error)
+
+    def export_audio(self):
+        if self.job:
+            return
+        row=self.audio_clips.currentRow()
+        if row<0:
+            self.error(self.t('Select an audio clip first','මුලින් Audio clip එකක් තෝරන්න'))
+            return
+        try:
+            clip=self.project.audio_clips[row]
+            if self.scope_kind=='audio' and self.scope_index==row and self.selected_bounds() and not self.scope_all.isChecked():
+                clip=self.project.selected_piece('audio',row,*self.selected_bounds())
+            path,_=QFileDialog.getSaveFileName(self,self.t('Export audio','Audio Export කරන්න'),'audio.wav','WAV (*.wav)')
+            if not path:
+                return
+            if not path.lower().endswith('.wav'):
+                path+='.wav'
+            job=AudioExportJob(clip,path)
+            job.completed.connect(lambda target:QMessageBox.information(self,self.t('Audio exported','Audio Export කළා'),target))
+            self.invalidate_preview()
+            self.launch_job(job)
+        except (ValueError,IndexError) as error:
+            self.error(error)
+
     def range_values_changed(self):
         start,end=self.range_start.value(),self.range_end.value()
         self.timeline.set_range(start,end)
@@ -1011,6 +1127,7 @@ class Window(QMainWindow):
             self.invalidate_preview()
         self.range_export.setEnabled(valid)
         self.range_load.setEnabled(valid)
+        self.range_keep.setEnabled(valid and not self.scope_all.isChecked() and self.scope_index>=0)
         self.range_info.setText(self.t(f'Selected: {max(0,end-start):.3f} s',f'තෝරාගත් කාලය: {max(0,end-start):.3f} s'))
 
     def selected_bounds(self):
@@ -1031,9 +1148,12 @@ class Window(QMainWindow):
     def export_range(self):
         if self.job:
             return
+        if self.scope_kind=='audio' and not self.scope_all.isChecked():
+            self.export_audio()
+            return
         self.change_title()
         try:
-            selection=self.project.extract_range(self.range_start.value(),self.range_end.value())
+            selection=self.selection_project()
             path,_=QFileDialog.getSaveFileName(self,self.t('Export selected range','තෝරාගත් කොටස Export කරන්න'),'selected-range.mp4','MP4 (*.mp4)')
             if not path:
                 return
@@ -1075,7 +1195,7 @@ class Window(QMainWindow):
         self.change_title()
         bounds=self.selected_bounds() if preview else None
         try:
-            project=self.project.extract_range(*bounds) if bounds else self.project
+            project=self.selection_project() if bounds else self.project
         except ValueError as error:
             self.error(error)
             return

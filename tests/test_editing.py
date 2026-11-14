@@ -399,6 +399,49 @@ class EditingTests(unittest.TestCase):
             launch.assert_called_once()
             self.assertEqual(launch.call_args.args[0].project.duration,5)
 
+    def test_audio_range_only_trims_selected_audio_and_can_move_and_export_independently(self):
+        window=self.window()
+        window.project=Project([Clip(str(self.source),0,10)],audio_clips=[AudioClip(str(self.source),1,7,at=2),AudioClip(str(self.source),0,3,at=0)])
+        window.refresh()
+        video=repr(window.project.clips)
+        other=repr(window.project.audio_clips[1])
+        window.timeline_select('audio',0)
+        window.set_range(3,5)
+        selection=window.selection_project()
+        self.assertEqual(selection.clips,[])
+        self.assertEqual(len(selection.audio_clips),1)
+        self.assertEqual((selection.audio_clips[0].start,selection.audio_clips[0].end,selection.audio_clips[0].at),(2,4,0))
+        self.assertEqual(window.timeline.range_scope,'audio')
+        self.assertEqual(window.timeline.range_limits,(2,8))
+        window.keep_piece()
+        self.assertEqual((window.project.audio_clips[0].start,window.project.audio_clips[0].end,window.project.audio_clips[0].at),(2,4,3))
+        self.assertEqual(repr(window.project.clips),video)
+        self.assertEqual(repr(window.project.audio_clips[1]),other)
+        window.undo()
+        self.assertEqual(window.project.audio_clips[0].start,1)
+        window.timeline_select('audio',0)
+        window.move_audio(0,8)
+        self.assertEqual(window.project.audio_clips[0].at,8)
+        with patch('dyeditflow.ui.QFileDialog.getSaveFileName',return_value=(str(self.root/'voice.wav'),'')),patch.object(window,'launch_job') as launch:
+            window.export_audio()
+            self.assertEqual(launch.call_args.args[0].clip.path,str(self.source))
+        window.timeline_select('video',0)
+        window.set_range(1,3)
+        self.assertEqual(window.selection_project().audio_clips,[])
+
+    def test_scope_highlight_does_not_cover_other_track(self):
+        timeline=Timeline()
+        project=Project([Clip(str(self.source),0,5)],audio_clips=[AudioClip(str(self.source),0,5)])
+        timeline.set_project(project,('audio',0))
+        before=timeline.grab().toImage()
+        timeline.range_scope='audio'
+        timeline.range_index=0
+        timeline.set_range(1,3)
+        after=timeline.grab().toImage()
+        self.assertEqual(before.pixelColor(210,45),after.pixelColor(210,45))
+        self.assertNotEqual(before.pixelColor(210,90),after.pixelColor(210,90))
+        timeline.close()
+
     def test_detach_voice_split_and_timed_text_editing_are_undoable(self):
         window=self.window()
         window.project=Project([Clip(str(self.source),1,5)])

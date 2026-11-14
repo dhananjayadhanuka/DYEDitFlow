@@ -87,6 +87,27 @@ class Renderer:
                     process.wait()
                 process.stdout.close()
 
+    def render_audio(self, clip, destination, progress=lambda value:None):
+        clip.validate()
+        target=Path(destination).resolve()
+        if target.suffix.lower()!='.wav':
+            raise ValueError('Choose a WAV output filename')
+        if target.exists() or target==Path(clip.path).resolve():
+            raise ValueError('Choose a new output filename; source and existing files are preserved')
+        meta=inspect_media(clip.path)
+        if not meta['audio'] or clip.end>meta['duration']+.05:
+            raise ValueError('No audio or trim exceeds source duration')
+        af=f'aresample=48000,aformat=channel_layouts=stereo,volume={0 if clip.muted else clip.volume}'
+        if clip.fade:
+            af+=f',afade=t=in:d={clip.fade},afade=t=out:st={clip.duration-clip.fade}:d={clip.fade}'
+        with tempfile.TemporaryDirectory(prefix='dyedit-audio-',dir=target.parent) as folder:
+            staged=Path(folder)/'audio.wav'
+            self.execute(['-ss',str(clip.start),'-i',clip.path,'-vn','-af',af,'-t',str(clip.duration),'-c:a','pcm_s16le',str(staged)],clip.duration,progress)
+            if target.exists():
+                raise ValueError('Output already exists')
+            staged.rename(target)
+            progress(1)
+
     def render(self, project, destination, progress=lambda value: None, preview=False, preview_height=480):
         project.validate()
         if not project.clips and not project.audio_clips and not project.text_clips:

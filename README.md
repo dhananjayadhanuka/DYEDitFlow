@@ -48,6 +48,14 @@ In Properties → **Timed text clips**, click **Add timed text**. Text initially
 
 Projects now save as **schema v4** with timed text, superseding the earlier v3 note; v1/v2/v3 still open. Older app versions cannot open v4. Timed text extending past the final video extends output with black video. Selection of a text row clears video/audio selection to prevent accidentally editing a previous media clip.
 
+### Independent video/audio area editing (current default)
+
+Click the intended Video or Audio clip first, enable **Select area (drag)** and drag inside that clip's lane. The highlight covers only that target lane. Audio and video do not automatically share a selection. The target label (Video / Audio N) shows what will be edited; In/Out are bounded to that clip. Selecting a different media clip clears the old area. **Load selected area** still waits for explicit confirmation and previews only that clip's area (audio preview uses a black canvas).
+
+**Keep this piece** trims only the targeted clip to the area, preserving its source reference/volume/mute and supporting undo. Other video/audio clips are not trimmed or moved. Audio keeps the selected part's original timeline position; move it by dragging its block or editing Audio starts at. Video clips remain sequential, so shortening one shifts later video placement without moving independent audio. Remove fades before partial area trims.
+
+**Export selected audio (WAV)** exports the selected Audio row, or its active area, as a separate 48 kHz stereo PCM WAV. With an Audio target, **Export range** also opens a WAV dialog. Existing files/source media are preserved. Video-target area export makes a standalone MP4 with its source sound/edits, excluding separate audio/text tracks. For the prior complete project-mix range behavior, explicitly enable **All tracks**, then select a range on the ruler: it includes all overlapping audio/text/title and can span video clips. Main Export video still exports the full mix.
+
 **Import opens an existing file.** It cannot save a new video by typing a new name. **Save project** stores editing decisions; **Export video (MP4)** creates the playable/shareable video. The saved project path appears in the status bar. Projects saved by this version use schema v3 with persistent clip mute; v1/v2 projects still open with missing mute flags defaulting to false. Older app versions cannot open v3. Selecting English translates app-owned controls, hints and messages; filenames and authored Sinhala text are preserved. Sinhala mode still retains English technical terms and some system dialogs.
 
 Project duration covers all video and audio. If music runs past the final video, the remainder is black. Trim the music to the video duration to avoid this. Audio-only projects export an MP4 with a black background (and optional title).

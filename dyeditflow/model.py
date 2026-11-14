@@ -101,6 +101,24 @@ class Project:
         video.muted=True
         return len(self.audio_clips)-1
 
+    def selected_piece(self,kind,index,start,end):
+        entries=self.audio_clips if kind=='audio' else self.clips
+        original=entries[index]
+        at=original.at if kind=='audio' else sum(c.duration for c in self.clips[:index])
+        if not all(isinstance(v,(int,float)) and math.isfinite(v) for v in (start,end)):
+            raise ValueError('Invalid selection')
+        if start<at-0.001 or end>at+original.duration+0.001 or end-start<1/self.fps-0.001:
+            raise ValueError('Select an area inside this clip')
+        start=max(start,at)
+        end=min(end,at+original.duration)
+        if original.fade and (start>at+0.001 or end<at+original.duration-0.001):
+            raise ValueError('Remove this clip fade before trimming the area')
+        piece=replace(original,start=original.start+start-at,end=original.start+end-at)
+        if kind=='audio':
+            piece.at=start
+        piece.validate()
+        return piece
+
     def split(self, kind, index, position):
         entries = self.audio_clips if kind == 'audio' else self.clips
         clip = entries[index]

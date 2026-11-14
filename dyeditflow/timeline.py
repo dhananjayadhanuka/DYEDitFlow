@@ -31,6 +31,9 @@ class Timeline(QWidget):
         self.select_range=False
         self.selection_range=None
         self.range_anchor=None
+        self.range_scope='project'
+        self.range_index=-1
+        self.range_limits=(0,0)
         self.setAcceptDrops(True)
         self.setMouseTracking(True)
         self.setToolTip('Click ruler to seek. Drag video clips to reorder; drag audio horizontally to move. Ctrl+B splits at the playhead.')
@@ -62,7 +65,8 @@ class Timeline(QWidget):
         self.update()
 
     def drag_range(self,x):
-        value=min(self.project.video_duration,self.seconds(x))
+        lower,upper=self.range_limits if self.range_scope!='project' else (0,self.project.video_duration)
+        value=min(upper,max(lower,self.seconds(x)))
         start,end=sorted((self.range_anchor,value))
         self.selection_range=(start,end)
         self.range_changed.emit(start,end)
@@ -123,10 +127,16 @@ class Timeline(QWidget):
             start,end=self.selection_range
             left=self.margin+start*self.pixels_per_second
             right=self.margin+end*self.pixels_per_second
-            painter.fillRect(QRectF(left,0,right-left,self.height()),QColor(66,196,194,55))
+            top,bottom=0,self.height()
+            if self.range_scope=='video':
+                top,bottom=self.ruler,self.ruler+self.lane
+            elif self.range_scope=='audio':
+                top=self.ruler+(self.range_index+1)*self.lane
+                bottom=top+self.lane
+            painter.fillRect(QRectF(left,top,right-left,bottom-top),QColor(66,196,194,55))
             painter.setPen(QPen(QColor('#45e0d0'),3))
             for edge in (left,right):
-                painter.drawLine(int(edge),0,int(edge),self.height())
+                painter.drawLine(int(edge),top,int(edge),bottom)
                 painter.fillRect(QRectF(edge-4,0,8,12),QColor('#45e0d0'))
         painter.setPen(QPen(QColor('#ffcb70'),2))
         painter.drawLine(x,0,x,self.height())
@@ -142,7 +152,12 @@ class Timeline(QWidget):
                     self.range_anchor=anchor
                     return
         if self.select_range:
-            self.range_anchor=min(self.project.video_duration,self.seconds(point.x()))
+            for kind,index,rect in self.rectangles():
+                if rect.contains(point) and kind in ('audio','video'):
+                    self.selected.emit(kind,index)
+                    break
+            lower,upper=self.range_limits if self.range_scope!='project' else (0,self.project.video_duration)
+            self.range_anchor=min(upper,max(lower,self.seconds(point.x())))
             self.drag_range(point.x())
             return
         if abs(point.x()-(self.margin+self.position*self.pixels_per_second))<=7:
