@@ -317,14 +317,18 @@ class EditingTests(unittest.TestCase):
         window.project=Project([Clip(str(self.source),0,10)])
         window.refresh()
         window.range_mode.setChecked(True)
-        QTest.mousePress(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(200,45))
-        QTest.mouseRelease(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(350,45))
+        with patch.object(window,'preview') as preview:
+            QTest.mousePress(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(200,45))
+            QTest.mouseRelease(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(350,45))
+            preview.assert_called_once()
+        self.assertFalse(window.range_mode.isChecked())
         self.assertEqual((window.range_start.value(),window.range_end.value()),(2,5))
         self.assertEqual(window.timeline.selection_range,(2,5))
         window.range_mode.setChecked(False)
         # Ruler handles remain adjustable without moving clips.
-        QTest.mousePress(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(350,8))
-        QTest.mouseRelease(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(400,8))
+        with patch.object(window,'preview'):
+            QTest.mousePress(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(350,8))
+            QTest.mouseRelease(window.timeline,Qt.MouseButton.LeftButton,pos=QPoint(400,8))
         self.assertEqual(window.range_end.value(),6)
         self.assertEqual(len(window.project.clips),1)
         target=str(self.root/'range.mp4')
@@ -336,3 +340,43 @@ class EditingTests(unittest.TestCase):
             self.assertEqual(job.target,target)
         window.lang.setCurrentIndex(0)
         self.assertNotEqual(window.range_mode.text(),'Select range')
+
+    def test_selected_area_playback_maps_positions_stops_and_seeks_inside_selection(self):
+        from PySide6.QtMultimedia import QMediaPlayer
+        window=self.window()
+        window.project=Project([Clip(str(self.source),0,10)])
+        window.refresh()
+        window.set_range(2,5)
+        with patch.object(window,'launch_job') as launch:
+            window.preview()
+            job=launch.call_args.args[0]
+            self.assertTrue(job.preview)
+            self.assertEqual(job.project.duration,3)
+            self.assertEqual(job.project.clips[0].start,2)
+        self.assertEqual(window.render_bounds,(2,5))
+        original=window.player
+        player=Mock()
+        player.source.return_value=QUrl.fromLocalFile(str(self.source))
+        player.playbackState.return_value=QMediaPlayer.PlaybackState.PausedState
+        window.player=player
+        window.preview_mode='project'
+        try:
+            window.position_changed(1000)
+            self.assertEqual(window.cursor,3)
+            window.seek_timeline(4.5)
+            player.setPosition.assert_called_with(2500)
+            window.seek_timeline(7)
+            player.setPosition.assert_called_with(3000)
+            self.assertEqual(window.cursor,5)
+            window.position_changed(3020)
+            player.pause.assert_called()
+            self.assertEqual(window.cursor,5)
+            window.position_changed(0)
+            self.assertEqual(window.cursor,5)
+            window.play()
+            player.setPosition.assert_called_with(0)
+            self.assertFalse(window.range_ended)
+            window.set_range(3,6)
+            self.assertEqual(window.preview_mode,'none')
+        finally:
+            window.player=original

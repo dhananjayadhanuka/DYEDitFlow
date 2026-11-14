@@ -96,6 +96,8 @@ class Window(QMainWindow):
         self.pending_source_position = None
         self.source_autoplay = False
         self.cursor = 0
+        self.render_bounds=None
+        self.range_ended=False
         self.recovery = Path(os.environ.get('LOCALAPPDATA', tempfile.gettempdir())) / 'DYEDitFlow' / 'recovery.dyeproj'
         self.resize(1150, 760)
         self.setAcceptDrops(True)
@@ -296,6 +298,7 @@ class Window(QMainWindow):
         self.timeline.video_moved.connect(self.reorder_video)
         self.timeline.files_dropped.connect(self.timeline_drop)
         self.timeline.range_changed.connect(self.set_range)
+        self.timeline.range_finished.connect(self.range_finished)
         self.zoom.valueChanged.connect(self.timeline.set_zoom)
         self.timeline_scroll = QScrollArea()
         self.timeline_scroll.setWidget(self.timeline)
@@ -372,6 +375,9 @@ class Window(QMainWindow):
             text = self.t('SOURCE • original clip only; no titles, mixed music or effects','මුල් clip එක • මාතෘකා, මිශ්‍ර music සහ effects ඇතුළත් නැහැ')
         elif self.preview_mode=='project':
             text = self.t(f'PROJECT • {self.quality.currentText()} • titles, mixed audio and effects',f'Project පෙරදසුන • {self.quality.currentText()} • මාතෘකා, Audio සහ effects සමඟ')
+            if self.render_bounds:
+                start,end=self.render_bounds
+                text=self.t(f'SELECTED AREA • {start:.3f}–{end:.3f} s • {self.quality.currentText()}',f'තෝරාගත් කොටස • {start:.3f}–{end:.3f} s • {self.quality.currentText()}')
         else:
             text = self.t('Preview • click the timeline to see a source frame','පෙරදසුන • Frame එකක් බලන්න timeline එක click කරන්න')
         self.preview_label.setText(text)
@@ -405,6 +411,8 @@ class Window(QMainWindow):
 
     def invalidate_preview(self, *_):
         self.preview_mode = 'none'
+        self.render_bounds=None
+        self.range_ended=False
         self.source_bounds = None
         self.pending_source_position = None
         self.player.stop()
@@ -449,7 +457,17 @@ class Window(QMainWindow):
             if value >= self.source_bounds[1]:
                 self.player.pause()
                 value = self.source_bounds[1]
-        self.set_playhead(value/1000+(self.source_offset if self.preview_mode=='source' else 0))
+        if self.preview_mode=='project' and self.render_bounds:
+            start,end=self.render_bounds
+            if self.range_ended:
+                return
+            position=min(end,start+value/1000)
+            if position>=end-0.001:
+                self.range_ended=True
+                self.player.pause()
+            self.set_playhead(position)
+        else:
+            self.set_playhead(value/1000+(self.source_offset if self.preview_mode=='source' else 0))
 
     def set_playhead(self, value):
         self.cursor = min(self.project.duration,max(0,value))
@@ -462,9 +480,14 @@ class Window(QMainWindow):
         if self.job:
             return
         value = round(value*self.project.fps)/self.project.fps
+        bounds=self.selected_bounds()
+        if bounds:
+            value=min(bounds[1],max(bounds[0],value))
         self.set_playhead(value)
         if self.preview_mode=='project':
-            self.player.setPosition(round(self.cursor*1000))
+            origin=self.render_bounds[0] if self.render_bounds else 0
+            self.range_ended=False
+            self.player.setPosition(round((self.cursor-origin)*1000))
             return
         # A click must show its frame even before a project preview is rendered.
         at = 0
@@ -834,6 +857,9 @@ class Window(QMainWindow):
     def preview(self):
         if not self.job:
             if self.preview_mode=='project' and not self.player.source().isEmpty():
+                if self.render_bounds and self.cursor>=self.render_bounds[1]-.001:
+                    self.range_ended=False
+                    self.player.setPosition(0)
                 self.player.play()
                 return
             self.start_render(str(Path(self.cache.name) / f'preview-{time.time_ns()}.mp4'), True)
@@ -861,8 +887,22 @@ class Window(QMainWindow):
         start,end=self.range_start.value(),self.range_end.value()
         self.timeline.set_range(start,end)
         valid=round(end*self.project.fps)>round(start*self.project.fps)
+        bounds=(start,end) if valid else None
+        if self.preview_mode=='project' and self.render_bounds!=bounds:
+            self.invalidate_preview()
         self.range_export.setEnabled(valid)
         self.range_info.setText(self.t(f'Selected: {max(0,end-start):.3f} s',f'තෝරාගත් කාලය: {max(0,end-start):.3f} s'))
+
+    def selected_bounds(self):
+        start,end=self.range_start.value(),self.range_end.value()
+        return (start,end) if round(end*self.project.fps)>round(start*self.project.fps) else None
+
+    def range_finished(self):
+        self.range_mode.setChecked(False)
+        bounds=self.selected_bounds()
+        if bounds:
+            self.seek_timeline(bounds[0])
+            self.preview()
 
     def export_range(self):
         if self.job:
@@ -909,8 +949,15 @@ class Window(QMainWindow):
             self.error('Import video or audio first / මුලින් Video හෝ Audio එකතු කරන්න')
             return
         self.change_title()
+        bounds=self.selected_bounds() if preview else None
+        try:
+            project=self.project.extract_range(*bounds) if bounds else self.project
+        except ValueError as error:
+            self.error(error)
+            return
         self.invalidate_preview()
-        job = RenderJob(self.project, path, preview,self.segment_cache,int(self.quality.currentText()[:-1]))
+        self.render_bounds=bounds
+        job = RenderJob(project, path, preview,self.segment_cache,int(self.quality.currentText()[:-1]))
         job.completed.connect(lambda target: self.render_completed(target, preview))
         self.launch_job(job)
 
@@ -972,6 +1019,9 @@ class Window(QMainWindow):
     def play(self):
         if self.job or isinstance(QApplication.focusWidget(), QLineEdit):
             return
+        if self.selected_bounds() and self.preview_mode!='project':
+            self.preview()
+            return
         if self.preview_mode=='source' and self.pending_source_position is not None:
             self.source_autoplay = not self.source_autoplay
             return
@@ -981,6 +1031,9 @@ class Window(QMainWindow):
             self.source_autoplay=False
             self.player.pause()
         else:
+            if self.preview_mode=='project' and self.render_bounds and self.cursor>=self.render_bounds[1]-.001:
+                self.range_ended=False
+                self.player.setPosition(0)
             if self.preview_mode=='source':
                 self.source_autoplay=True
             if self.preview_mode=='source' and self.source_bounds and self.player.position()>=self.source_bounds[1]:

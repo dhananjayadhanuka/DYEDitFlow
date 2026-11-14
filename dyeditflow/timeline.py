@@ -13,6 +13,7 @@ class Timeline(QWidget):
     video_moved = Signal(int, int)
     files_dropped = Signal(list, float)
     range_changed = Signal(float, float)
+    range_finished = Signal()
     margin = 100
     ruler = 28
     lane = 42
@@ -174,6 +175,7 @@ class Timeline(QWidget):
         if self.range_anchor is not None:
             self.drag_range(event.position().x())
             self.range_anchor=None
+            self.range_finished.emit()
             return
         if self.scrubbing:
             self.scrubbing = False
