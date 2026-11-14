@@ -18,6 +18,7 @@ from .engine import Renderer, inspect_media, Cancelled
 from .cache import PreviewCache
 from .timeline import Timeline
 from .i18n import TEXT
+from .parts import plan_parts, PartsExporter
 
 
 class PreviewVideo(QVideoWidget):
@@ -51,6 +52,25 @@ class RenderJob(QThread):
             self.failed.emit('Render cancelled')
         except Exception as error:
             self.failed.emit(str(error))
+
+
+class PartsJob(QThread):
+    progress=Signal(float)
+    completed=Signal(str)
+    failed=Signal(str)
+
+    def __init__(self, plan):
+        super().__init__()
+        self.plan=deepcopy(plan)
+        self.exporter=PartsExporter()
+        self.renderer=self.exporter.renderer
+
+    def run(self):
+        try:
+            self.exporter.export(self.plan,self.progress.emit)
+            self.completed.emit('\n'.join(self.exporter.completed))
+        except Exception as error:
+            self.failed.emit(f'{error}\nCompleted files: {len(self.exporter.completed)}\n'+'\n'.join(self.exporter.completed))
 
 
 class Window(QMainWindow):
@@ -130,6 +150,16 @@ class Window(QMainWindow):
             b.clicked.connect(callback)
             row.addWidget(b)
         left.addLayout(row)
+        parts_row=QHBoxLayout()
+        self.export_clip_button=QPushButton('Export selected clip')
+        self.export_clip_button.clicked.connect(lambda:self.export_parts(True))
+        parts_row.addWidget(self.export_clip_button)
+        self.export_parts_button=QPushButton('Export all clips separately')
+        self.export_parts_button.clicked.connect(lambda:self.export_parts(False))
+        parts_row.addWidget(self.export_parts_button)
+        for button in (self.export_clip_button,self.export_parts_button):
+            button.setToolTip('Standalone video clips: source sound, trim, mute, volume/fades and title. Added music tracks are not included.')
+        left.addLayout(parts_row)
         split.addWidget(media)
         center = QWidget()
         center_layout = QVBoxLayout(center)
@@ -348,10 +378,13 @@ class Window(QMainWindow):
         self.seek.setRange(*(self.source_bounds if self.preview_mode=='source' and self.source_bounds else (0,value)))
 
     def source_loaded(self, status):
-        if self.preview_mode=='source' and self.source_bounds and status==QMediaPlayer.MediaStatus.LoadedMedia:
+        if (self.preview_mode=='source' and self.source_bounds
+                and status==QMediaPlayer.MediaStatus.LoadedMedia
+                and self.pending_source_position is not None):
             self.seek.setRange(*self.source_bounds)
-            target = self.pending_source_position if self.pending_source_position is not None else self.source_bounds[0]
+            target = self.pending_source_position
             self.pending_source_position = None
+            self.seek.setValue(target)
             self.player.setPosition(target)
             if self.source_autoplay:
                 self.player.play()
@@ -359,11 +392,15 @@ class Window(QMainWindow):
                 self.player.pause()
 
     def position_changed(self, value):
-        self.seek.setValue(value)
         if self.preview_mode=='none':
             return
         if self.pending_source_position is not None:
             return  # Ignore positions from the previous source during a load.
+        if self.preview_mode=='source' and not self.source_autoplay:
+            # Paused scrubbing is driven by the requested timeline time, not delayed
+            # decoder positions (including zero emitted on load/pause).
+            return
+        self.seek.setValue(value)
         if self.preview_mode=='source' and self.source_bounds:
             if value < self.source_bounds[0]:
                 return
@@ -394,6 +431,7 @@ class Window(QMainWindow):
             if at <= self.cursor < end or (index==len(self.project.clips)-1 and self.cursor==end):
                 local = min(max(0,self.cursor-at),max(0,clip.duration-1/self.project.fps))
                 self.open_source(clip,at,clip.start+local,False)
+                self.set_playhead(value)
                 return
             at = end
         self.invalidate_preview()
@@ -429,6 +467,8 @@ class Window(QMainWindow):
             self.source_loaded(QMediaPlayer.MediaStatus.LoadedMedia)
         elif not reuse:
             self.player.setSource(url)
+        if not autoplay:
+            self.seek.setValue(round(position*1000))
 
     def timeline_select(self, kind, row):
         self.active_kind = kind
@@ -759,15 +799,41 @@ class Window(QMainWindow):
         if path:
             self.start_render(path if path.lower().endswith('.mp4') else path+'.mp4', False)
 
+    def export_parts(self, selected):
+        if self.job:
+            return
+        row=self.clips.currentRow()
+        if not self.project.clips or (selected and (self.active_kind!='video' or row<0)):
+            self.error(self.t('Select a video clip first','මුලින් Video clip එකක් තෝරන්න'))
+            return
+        folder=QFileDialog.getExistingDirectory(self,self.t('Choose folder for separate video clips','වෙන වෙනම clips Save කිරීමට folder එක තෝරන්න'))
+        if not folder:
+            return
+        self.change_title()
+        try:
+            plan=plan_parts(self.project,folder,[row] if selected else None)
+            if any(target.exists() for _,target in plan):
+                raise ValueError('A part filename already exists; choose a different folder')
+            self.invalidate_preview()
+            job=PartsJob(plan)
+            job.completed.connect(lambda paths:QMessageBox.information(self,self.t('Clips exported','Clips Export කළා'),paths))
+            self.launch_job(job)
+        except Exception as error:
+            self.error(error)
+
     def start_render(self, path, preview):
         if not self.project.clips and not self.project.audio_clips:
             self.error('Import video or audio first / මුලින් Video හෝ Audio එකතු කරන්න')
             return
         self.change_title()
         self.invalidate_preview()
-        self.job = RenderJob(self.project, path, preview,self.segment_cache,int(self.quality.currentText()[:-1]))
+        job = RenderJob(self.project, path, preview,self.segment_cache,int(self.quality.currentText()[:-1]))
+        job.completed.connect(lambda target: self.render_completed(target, preview))
+        self.launch_job(job)
+
+    def launch_job(self, job):
+        self.job=job
         self.job.progress.connect(self.render_progress)
-        self.job.completed.connect(lambda target: self.render_completed(target, preview))
         self.job.failed.connect(self.error)
         self.job.finished.connect(self.render_finished)
         self.started = time.monotonic()
@@ -827,8 +893,11 @@ class Window(QMainWindow):
         if self.player.source().isEmpty():
             self.preview()
         elif self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self.source_autoplay=False
             self.player.pause()
         else:
+            if self.preview_mode=='source':
+                self.source_autoplay=True
             if self.preview_mode=='source' and self.source_bounds and self.player.position()>=self.source_bounds[1]:
                 self.player.setPosition(self.source_bounds[0])
             self.player.play()

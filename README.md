@@ -24,6 +24,10 @@ python -m venv .venv
 6. Click the preview image to toggle play/pause. Save an editable `.dyeproj`; source files are referenced and must stay available.
 7. Export to a **new** MP4 filename. Existing output files are preserved.
 
+### Save split sections as separate videos
+
+Import a long video, move the yellow playhead to each cut and use **Split / Ctrl+B**. Then use **Export selected clip** for one selected video row, or **Export all clips separately** for all video clips. Choose an existing output folder. Files are named `source_part_001.mp4`, `source_part_002.mp4`, etc. Each is a standalone H.264/AAC MP4 with that clip's trim, source audio/mute/volume/fades and global title. Added music tracks are not included by these standalone-clip actions; use the main Export video button for the complete mix. Existing part files are preserved; choose a different folder if filenames already exist. Cancellation stops further parts and retains successfully completed files, which are listed in the message. Originals remain unchanged.
+
 **Import opens an existing file.** It cannot save a new video by typing a new name. **Save project** stores editing decisions; **Export video (MP4)** creates the playable/shareable video. The saved project path appears in the status bar. Projects saved by this version use schema v3 with persistent clip mute; v1/v2 projects still open with missing mute flags defaulting to false. Older app versions cannot open v3. Selecting English translates app-owned controls, hints and messages; filenames and authored Sinhala text are preserved. Sinhala mode still retains English technical terms and some system dialogs.
 
 Project duration covers all video and audio. If music runs past the final video, the remainder is black. Trim the music to the video duration to avoid this. Audio-only projects export an MP4 with a black background (and optional title).

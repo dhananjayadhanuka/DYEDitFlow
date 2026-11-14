@@ -279,3 +279,30 @@ class EditingTests(unittest.TestCase):
         self.assertEqual(loaded.title,window.project.title)
         window.remove_text()
         self.assertEqual(window.project.title,'')
+
+    def test_repeated_loaded_and_late_zero_do_not_reset_scrubbed_playhead(self):
+        from PySide6.QtMultimedia import QMediaPlayer
+        window=self.window()
+        window.project=Project([Clip(str(self.source),0,60)])
+        window.refresh()
+        original=window.player
+        player=Mock()
+        player.source.return_value=QUrl.fromLocalFile(str(self.source))
+        player.mediaStatus.return_value=QMediaPlayer.MediaStatus.LoadedMedia
+        window.player=player
+        try:
+            window.preview_mode='source'
+            window.seek_timeline(20)
+            player.setPosition.assert_called_with(20000)
+            count=player.setPosition.call_count
+            window.source_loaded(QMediaPlayer.MediaStatus.LoadedMedia)
+            window.position_changed(0)
+            self.assertEqual(player.setPosition.call_count,count)
+            self.assertEqual(window.cursor,20)
+            window.seek_timeline(35)
+            window.source_loaded(QMediaPlayer.MediaStatus.LoadedMedia)
+            window.position_changed(20000)
+            self.assertEqual(window.cursor,35)
+            self.assertEqual(window.timeline.position,35)
+        finally:
+            window.player=original

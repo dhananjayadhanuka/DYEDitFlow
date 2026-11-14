@@ -1,5 +1,8 @@
 """Static UI translations; user-authored titles and filenames are never translated."""
 TEXT = {
+ 'Export selected clip': ('Export selected clip','තෝරාගත් clip එක Export'),
+ 'Export all clips separately': ('Export all clips separately','සියලු clips වෙන වෙනම Export'),
+ 'Standalone video clips: source sound, trim, mute, volume/fades and title. Added music tracks are not included.': ('Standalone video clips: source sound, trim, mute, volume/fades and title. Added music tracks are not included.','වෙනම Video clips: මුල් හඬ, trim, mute, volume/fade සහ මාතෘකාව සමඟ. එකතු කළ music tracks ඇතුළත් නැහැ.'),
  'Video / Clips': ('Video / Clips','Video / Clip අනුපිළිවෙළ'),
  'Mute selected clip': ('Mute selected clip','තෝරාගත් clip එක නිහඬ කරන්න'),
  'Add / edit text': ('Add / edit text','Text එකතු / වෙනස් කරන්න'),

@@ -171,6 +171,38 @@ class RenderTests(unittest.TestCase):
             self.assertEqual(execute.call_count,3)
         self.assertEqual(cache.hits,2)
 
+    def test_split_long_source_exports_independent_parts_and_preserves_existing_files(self):
+        from dyeditflow.parts import plan_parts, PartsExporter
+        long_source=self.root/'long.mp4'
+        self.ffmpeg('-i',str(self.red),'-i',str(self.blue),'-filter_complex','[0:v][1:v]concat=n=2:v=1:a=0[v]','-map','[v]','-c:v','libx264',str(long_source))
+        before=long_source.read_bytes()
+        project=Project([Clip(str(long_source),0,2)])
+        project.split('video',0,1)
+        plan=plan_parts(project,self.root)
+        progress=[]
+        exporter=PartsExporter()
+        exporter.export(plan,progress.append)
+        self.assertEqual(len(exporter.completed),2)
+        self.assertEqual(progress[-1],1)
+        for index,(part,path) in enumerate(plan):
+            self.assertAlmostEqual(inspect_media(path)['duration'],1,delta=.06)
+            pixel=self.ffmpeg('-ss','0.4','-i',str(path),'-frames:v','1','-vf','scale=1:1','-f','rawvideo','-pix_fmt','rgb24','pipe:1')
+            self.assertGreater(pixel[0 if index==0 else 2],180)
+        self.assertEqual(long_source.read_bytes(),before)
+        contents=[path.read_bytes() for _,path in plan]
+        with self.assertRaises(ValueError):
+            PartsExporter().export(plan)
+        self.assertEqual([path.read_bytes() for _,path in plan],contents)
+        other=self.root/'selected'
+        other.mkdir()
+        selected=plan_parts(project,other,[1])
+        self.assertEqual(selected[0][0].clips[0].start,1)
+        cancelled=PartsExporter()
+        cancelled.renderer.cancel()
+        with self.assertRaises(Cancelled):
+            cancelled.export(selected)
+        self.assertFalse(selected[0][1].exists())
+
     def test_muted_audio_and_video_export_silence_without_removing_picture(self):
         project=Project([Clip(str(self.red),0,.8,muted=True)], audio_clips=[AudioClip(str(self.tone),0,.8,muted=True)])
         output=self.root/'muted.mp4'
@@ -197,7 +229,7 @@ class RenderTests(unittest.TestCase):
         frames=[]
         sink.videoFrameChanged.connect(lambda frame:frames.append(frame.toImage()) if frame.isValid() else None)
         try:
-            for position,channel in [(.3,'red'),(1.1,'blue'),(.2,'red')]:
+            for position,channel in [(.3,'red'),(.5,'red'),(.2,'red'),(1.1,'blue'),(.2,'red')]:
                 frames.clear()
                 window.seek_timeline(position)
                 deadline=time.monotonic()+5
@@ -214,7 +246,10 @@ class RenderTests(unittest.TestCase):
                         break
                 self.assertTrue(matched,f'No paused {channel} frame at timeline {position}; player error: {window.player.errorString()}')
                 self.assertEqual(window.player.playbackState(),QMediaPlayer.PlaybackState.PausedState)
+                QTest.qWait(200)
                 self.assertAlmostEqual(window.cursor,position,delta=.04)
+                expected=(position if position<.8 else position-.8)+.1
+                self.assertAlmostEqual(window.player.position()/1000,expected,delta=.06)
         finally:
             window.dirty=False
             window.close()
