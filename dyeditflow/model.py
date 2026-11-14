@@ -1,9 +1,11 @@
 from dataclasses import dataclass, asdict, field, replace
+from copy import deepcopy
 from pathlib import Path
 import json
 import math
 import os
 import tempfile
+from .styling import TextStyle,FrameStyle,load_style,load_frame
 
 
 @dataclass
@@ -46,6 +48,7 @@ class TextClip:
     text: str
     at: float
     end: float
+    style: TextStyle = field(default_factory=TextStyle)
 
     @property
     def duration(self):
@@ -56,6 +59,7 @@ class TextClip:
             raise ValueError('Text must contain 1 to 2000 characters')
         if not all(isinstance(v,(int,float)) and math.isfinite(v) for v in (self.at,self.end)) or not 0<=self.at<self.end<=86400:
             raise ValueError('Text start/end must form a positive interval within 24 hours')
+        self.style.validate()
 
 
 @dataclass
@@ -67,6 +71,8 @@ class Project:
     fps: int = 30
     audio_clips: list[AudioClip] = field(default_factory=list)
     text_clips: list[TextClip] = field(default_factory=list)
+    frame: FrameStyle = field(default_factory=FrameStyle)
+    title_style: TextStyle = field(default_factory=TextStyle)
 
     @property
     def video_duration(self):
@@ -77,6 +83,8 @@ class Project:
         return max(self.video_duration, max((c.at + c.duration for c in self.audio_clips+self.text_clips), default=0))
 
     def validate(self):
+        self.frame.validate()
+        self.title_style.validate()
         if not isinstance(self.title, str) or len(self.title) > 2000:
             raise ValueError('Invalid title')
         if self.width not in (720, 1280, 1920) or self.height not in (720, 1080, 1280, 1920) or self.fps not in (24, 30, 60):
@@ -143,7 +151,7 @@ class Project:
         if any(Path(clip.path).resolve() == target for clip in self.clips + self.audio_clips):
             raise ValueError('Project save cannot overwrite source media')
         data = asdict(self)
-        data['version'] = 4
+        data['version'] = 5
         for clip in data['clips'] + data['audio_clips']:
             try:
                 clip['path'] = os.path.relpath(Path(clip['path']).resolve(), target.parent)
@@ -192,7 +200,9 @@ class Project:
             if sliced:
                 audios.append(sliced)
         result=Project(videos,self.title,self.width,self.height,self.fps,audios)
-        result.text_clips=[replace(t,at=max(start,t.at)-start,end=min(end,t.end)-start) for t in self.text_clips if max(start,t.at)<min(end,t.end)]
+        result.text_clips=[replace(deepcopy(t),at=max(start,t.at)-start,end=min(end,t.end)-start) for t in self.text_clips if max(start,t.at)<min(end,t.end)]
+        result.frame=deepcopy(self.frame)
+        result.title_style=deepcopy(self.title_style)
         result.validate()
         return result
 
@@ -203,10 +213,10 @@ class Project:
             raise ValueError('Project file too large')
         data = json.loads(source.read_text(encoding='utf-8'))
         version = data.pop('version', None)
-        if version not in (1, 2, 3, 4):
+        if version not in (1, 2, 3, 4, 5):
             raise ValueError('Unsupported project version')
         clips = data.pop('clips')
-        audio = data.pop('audio_clips', []) if version in (2,3,4) else []
+        audio = data.pop('audio_clips', []) if version in (2,3,4,5) else []
         texts=data.pop('text_clips',[])
         if not isinstance(texts,list) or len(texts)>1000:
             raise ValueError('Invalid text clip list')
@@ -214,6 +224,13 @@ class Project:
             raise ValueError('Invalid clip list')
         for item in clips + audio:
             item['path'] = str((source.parent / item['path']).resolve())
+        for item in texts:
+            if 'style' in item:
+                item['style']=load_style(item['style'])
+        if 'frame' in data:
+            data['frame']=load_frame(data['frame'])
+        if 'title_style' in data:
+            data['title_style']=load_style(data['title_style'])
         project = cls(clips=[Clip(**item) for item in clips], audio_clips=[AudioClip(**item) for item in audio], text_clips=[TextClip(**item) for item in texts], **data)
         project.validate()
         return project

@@ -243,6 +243,29 @@ class RenderTests(unittest.TestCase):
             Renderer().render_audio(clip,target)
         self.assertEqual(target.read_bytes(),before)
 
+    def test_portrait_bars_preserve_video_with_preview_export_geometry_and_cache_invalidation(self):
+        from dyeditflow.cache import PreviewCache
+        project=Project([Clip(str(self.red),0,.6)],width=720,height=1280)
+        project.frame.enabled=True
+        project.frame.top_color='#ffffff'
+        project.frame.bottom_color='#00ff00'
+        cache=PreviewCache(self.root/'frames-cache')
+        for preview,height in ((False,1280),(True,480)):
+            path=self.root/f'framed-{preview}.mp4'
+            Renderer(cache).render(project,path,preview=preview)
+            width=inspect_media(path)['size'][0]
+            for location,expected in [('top',(255,255,255)),('center',(255,0,0)),('bottom',(0,255,0))]:
+                top,bottom,content=project.frame.geometry(height)
+                y={'top':20,'center':top+content//2,'bottom':height-20}[location]
+                pixels=self.ffmpeg('-ss','0.2','-i',str(path),'-vf',f'crop=4:4:{width//2}:{y}','-frames:v','1','-f','rawvideo','-pix_fmt','rgb24','pipe:1')
+                channels=[sum(pixels[c::3])/len(pixels[c::3]) for c in range(3)]
+                for actual,wanted in zip(channels,expected):
+                    self.assertAlmostEqual(actual,wanted,delta=20)
+        project.frame.top=15
+        before=cache.hits
+        Renderer(cache).render(project,self.root/'geometry-changed.mp4',preview=True)
+        self.assertEqual(cache.hits,before)
+
     def test_muted_audio_and_video_export_silence_without_removing_picture(self):
         project=Project([Clip(str(self.red),0,.8,muted=True)], audio_clips=[AudioClip(str(self.tone),0,.8,muted=True)])
         output=self.root/'muted.mp4'

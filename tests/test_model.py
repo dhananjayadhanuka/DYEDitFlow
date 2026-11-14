@@ -63,6 +63,32 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(loaded.audio_clips, [])
         self.assertEqual(loaded.duration, 2)
 
+    def test_frame_and_font_styles_roundtrip_and_range_copy(self):
+        from dyeditflow.model import TextClip
+        from dyeditflow.styling import TextStyle
+        project=Project([Clip(str(self.media),0,4)])
+        project.frame.enabled=True
+        project.frame.top_text='DIY HOUSE 😊'
+        project.frame.bottom_text='සිංහල caption'
+        project.frame.top_color='#123456'
+        project.text_clips=[TextClip('Center',1,3,TextStyle(family='Segoe UI',size=48,bold=True,italic=True,color='#aabbcc',position='center'))]
+        filename=self.root/'design.dyeproj'
+        project.save(filename)
+        self.assertEqual(Project.load(filename),project)
+        selected=project.extract_range(1,3)
+        self.assertEqual(selected.frame,project.frame)
+        self.assertEqual(selected.text_clips[0].style,project.text_clips[0].style)
+        selected.frame.top_text='Changed'
+        self.assertNotEqual(selected.frame.top_text,project.frame.top_text)
+        project.frame.top=50
+        project.frame.bottom=50
+        with self.assertRaises(ValueError):
+            project.validate()
+        project.frame.top,project.frame.bottom=20,20
+        project.frame.top_color='red;movie=bad'
+        with self.assertRaises(ValueError):
+            project.validate()
+
     def test_audio_validation_and_source_save_protection(self):
         for at in (-1, float('nan'), float('inf')):
             with self.subTest(at=at), self.assertRaises(ValueError):

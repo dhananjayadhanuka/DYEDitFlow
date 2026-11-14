@@ -473,6 +473,48 @@ class EditingTests(unittest.TestCase):
         self.assertEqual(window.project.text_clips,[])
         self.assertEqual(len(window.project.audio_clips),1)
 
+    def test_design_panel_frame_colors_emoji_font_and_undo(self):
+        window=self.window()
+        window.project=Project([Clip(str(self.source),0,5)])
+        window.refresh()
+        with patch.object(window,'launch_job') as render:
+            window.show_design()
+            self.assertEqual(window.inspector_tabs.currentIndex(),1)
+            panel=window.design
+            panel.social_preset()
+            self.assertEqual((window.project.width,window.project.height),(720,1280))
+            self.assertTrue(window.project.frame.enabled)
+            panel.set_color(panel.top_color,'#abcdef')
+            panel.apply_frame()
+            self.assertEqual(window.project.frame.top_color,'#abcdef')
+            panel.target.setCurrentIndex(0)
+            panel.content.setPlainText('DIY HOUSE 😀')
+            panel.size.setValue(48)
+            panel.bold.setChecked(True)
+            panel.italic.setChecked(True)
+            panel.apply_text()
+            self.assertEqual(window.project.frame.top_text,'DIY HOUSE 😀')
+            self.assertEqual(window.project.frame.top_style.size,48)
+            self.assertTrue(window.project.frame.top_style.italic)
+            render.assert_not_called()
+            window.undo()
+            self.assertEqual(window.project.frame.top_text,'')
+            from dyeditflow.model import TextClip
+            window.project.text_clips=[TextClip('Styled caption',0,3)]
+            window.refresh()
+            window.text_list.setCurrentRow(0)
+            window.select_text(0)
+            panel.target.setCurrentIndex(2)
+            panel.size.setValue(60)
+            panel.bold.setChecked(True)
+            panel.position.setCurrentIndex(1)
+            panel.apply_text()
+            self.assertEqual(window.project.text_clips[0].style.position,'center')
+            with patch('dyeditflow.ui.QInputDialog.getMultiLineText',return_value=('Edited caption',True)):
+                window.edit_timed_text(False)
+            self.assertEqual(window.project.text_clips[0].style.size,60)
+            self.assertTrue(window.project.text_clips[0].style.bold)
+
     def test_scope_highlight_does_not_cover_other_track(self):
         timeline=Timeline()
         project=Project([Clip(str(self.source),0,5)],audio_clips=[AudioClip(str(self.source),0,5)])

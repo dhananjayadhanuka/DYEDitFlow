@@ -16,7 +16,7 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
     QHBoxLayout, QPushButton, QListWidget, QLabel, QDoubleSpinBox, QFormLayout,
     QLineEdit, QComboBox, QFileDialog, QMessageBox, QSplitter, QProgressBar,
-    QSlider, QGroupBox, QScrollArea, QCheckBox, QInputDialog)
+    QSlider, QGroupBox, QScrollArea, QCheckBox, QInputDialog, QTabWidget)
 
 from .model import Clip, AudioClip, TextClip, Project
 from .engine import Renderer, inspect_media, Cancelled
@@ -24,6 +24,7 @@ from .cache import PreviewCache
 from .timeline import Timeline
 from .i18n import TEXT
 from .parts import plan_parts, PartsExporter
+from .design import DesignPanel
 
 
 class PreviewVideo(QVideoWidget):
@@ -122,7 +123,7 @@ class Window(QMainWindow):
         self.recovery = Path(os.environ.get('LOCALAPPDATA', tempfile.gettempdir())) / 'DYEDitFlow' / 'recovery.dyeproj'
         self.resize(1150, 760)
         self.setAcceptDrops(True)
-        self.setWindowTitle('DYEDitFlow • Development prototype')
+        self.setWindowTitle('DYEDitFlow • Video Studio')
         self.player = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
         self.audio.setVolume(.7)
@@ -212,6 +213,10 @@ class Window(QMainWindow):
         clear_cache = QPushButton('Clear cache')
         clear_cache.clicked.connect(self.clear_cache)
         preview_tools.addWidget(clear_cache)
+        design_button=QPushButton('Frames & text')
+        design_button.setObjectName('accentAction')
+        design_button.clicked.connect(self.show_design)
+        preview_tools.addWidget(design_button)
         center_layout.addWidget(self.preview_tools)
         self.video = PreviewVideo()
         self.video.clicked.connect(self.play)
@@ -311,7 +316,15 @@ class Window(QMainWindow):
         properties_scroll.setWidgetResizable(True)
         properties_scroll.setWidget(properties)
         properties_scroll.setMinimumWidth(270)
-        split.addWidget(properties_scroll)
+        self.inspector_tabs=QTabWidget()
+        self.inspector_tabs.addTab(properties_scroll,'Clip & text')
+        self.design=DesignPanel(self)
+        design_scroll=QScrollArea()
+        design_scroll.setWidgetResizable(True)
+        design_scroll.setWidget(self.design)
+        self.inspector_tabs.addTab(design_scroll,'Frame design')
+        self.inspector_tabs.setMinimumWidth(285)
+        split.addWidget(self.inspector_tabs)
         split.setSizes([280, 580, 290])
         self.editor = split
         self.clip_tools=QWidget()
@@ -442,6 +455,13 @@ class Window(QMainWindow):
             message = message.split(' / ')[0]
         QMessageBox.warning(self, 'DYEDitFlow', message)
 
+    def show_design(self):
+        self.design.reload()
+        if self.timeline.selection[0]=='text' and self.text_list.currentRow()>=0:
+            self.design.target.setCurrentIndex(2)
+            self.design.sections.setCurrentIndex(1)
+        self.inspector_tabs.setCurrentIndex(1)
+
     def t(self, english, sinhala):
         return english if self.language=='en' else sinhala
 
@@ -471,10 +491,23 @@ class Window(QMainWindow):
         self.statusBar().clearMessage()
         self.range_values_changed()
         self.update_clip_tools()
-        self.notice.setText('මුල් prototype එක • Video clips අනුපිළිවෙළට trim කර, preview සහ export කරන්න.' if self.language == 'si' else 'Development prototype • Sequential video trimming, rendered preview and export.')
+        self.notice.setText(self.t('Choose a clip to edit • Frames & text for captions and colored bars • Preview before export','Clip එකක් තෝරන්න • පාට bars සහ captions සඳහා Frames & text • Export කිරීමට පෙර Preview බලන්න'))
 
     def set_theme(self):
-        self.setStyleSheet('QWidget { background:#171c27; color:#e5eaf4; font-size:13px; } QPushButton,QComboBox,QDoubleSpinBox,QLineEdit { background:#293349; padding:7px; border:1px solid #46536b; border-radius:4px; } QPushButton:hover { background:#3b4b68; } QListWidget { background:#101620; } QListWidget::item { padding:12px; } QListWidget::item:selected { background:#235e80; } QProgressBar::chunk { background:#38b8b0; }' if self.theme.currentIndex() == 0 else '')
+        dark=self.theme.currentIndex()==0
+        bg,fg,panel,edge=('#121821','#e8edf6','#202c3d','#364860') if dark else ('#f2f5f9','#203047','#ffffff','#c6d0df')
+        self.setStyleSheet(f'''QWidget {{ background:{bg}; color:{fg}; font-size:13px; }}
+QPushButton,QComboBox,QDoubleSpinBox,QSpinBox,QLineEdit {{ background:{panel}; padding:6px; border:1px solid {edge}; border-radius:5px; }}
+QPushButton:hover {{ border-color:#35c6b6; }} QPushButton:disabled {{ color:#8390a3; }}
+QPushButton#accentAction {{ background:#34c5b2; color:#09231e; font-weight:bold; border:0; }}
+QListWidget,QPlainTextEdit {{ background:{panel}; border:1px solid {edge}; border-radius:5px; }}
+QListWidget::item {{ padding:9px; }} QListWidget::item:selected {{ background:#27658a; color:white; }}
+QGroupBox {{ border:1px solid {edge}; border-radius:7px; margin-top:14px; padding:12px 8px 6px; }}
+QGroupBox::title {{ subcontrol-origin:margin; left:12px; padding:0 4px; font-weight:bold; }}
+QTabWidget::pane {{ border:1px solid {edge}; }} QTabBar::tab {{ padding:10px 16px; background:{panel}; }}
+QTabBar::tab:selected {{ border-bottom:3px solid #34c5b2; }} QSplitter::handle {{ background:{edge}; }}
+QScrollArea {{ border:0; }} QProgressBar {{ border:1px solid {edge}; border-radius:4px; text-align:center; }}
+QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34c5b2; font-weight:bold; }}''')
 
     def checkpoint(self):
         self.undo_stack.append(deepcopy(self.project))
@@ -753,6 +786,8 @@ class Window(QMainWindow):
         self.info.setText(f'{len(self.project.clips)} video • {len(self.project.audio_clips)} audio • {self.project.duration:.2f} s\nExport: {self.project.width} × {self.project.height} / {self.project.fps} FPS')
         self.loading = False
         self.update_clip_tools()
+        if hasattr(self,'design'):
+            self.design.reload()
 
     def select(self, row):
         self.activate('video', row)
@@ -911,6 +946,7 @@ class Window(QMainWindow):
         if not 0<=row<len(self.project.text_clips):
             return
         clip=self.project.text_clips[row]
+        self.inspector_tabs.setCurrentIndex(0)
         self.properties_scroll.ensureWidgetVisible(self.text_list)
         lane=1+max(1,len(self.project.audio_clips))+row
         self.timeline_scroll.ensureVisible(round(self.timeline.margin+clip.at*self.timeline.pixels_per_second),self.timeline.ruler+lane*self.timeline.lane+20)
@@ -927,7 +963,7 @@ class Window(QMainWindow):
             return
         at=self.cursor if add else self.text_start.value()
         end=at+3 if add else self.text_end.value()
-        clip=TextClip(text,at,end)
+        clip=TextClip(text,at,end) if add else replace(self.project.text_clips[row],text=text,at=at,end=end)
         try:
             clip.validate()
             self.checkpoint()

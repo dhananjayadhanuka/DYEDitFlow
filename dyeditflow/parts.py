@@ -20,6 +20,8 @@ def plan_parts(project, folder, indices=None):
         clip=deepcopy(project.clips[index])
         target=folder/f'{Path(clip.path).stem}_part_{index+1:03}.mp4'
         part=Project([clip],project.title,project.width,project.height,project.fps)
+        part.frame=deepcopy(project.frame)
+        part.title_style=deepcopy(project.title_style)
         plan.append((part,target))
     return plan
 

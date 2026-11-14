@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+from .styling import paint_text
 
 import imageio_ffmpeg
 
@@ -125,12 +126,13 @@ class Renderer:
                 raise ValueError('Preview quality must be 360p, 480p or 720p')
             height = preview_height
             width = round(project.width / project.height * height / 2) * 2
+        bar_top,bar_bottom,content_height=project.frame.geometry(height)
         with tempfile.TemporaryDirectory(prefix='dyedit-', dir=target.parent) as temp:
             work = Path(temp)
             for i, clip in enumerate(project.clips):
                 if self.cancelled.is_set():
                     raise Cancelled()
-                key = self.cache.key(clip,width,height,project.fps,FFMPEG) if preview and self.cache else None
+                key = self.cache.key(clip,width,height,project.fps,FFMPEG+str((bar_top,bar_bottom))) if preview and self.cache else None
                 if key and self.cache.restore(key,work/f'{i}.mp4'):
                     progress((i+1)/(len(project.clips)+1))
                     continue
@@ -142,7 +144,7 @@ class Renderer:
                 args = ['-ss', str(clip.start), '-i', clip.path]
                 if not metadata['audio']:
                     args += ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']
-                vf = f'scale={width}:{height}:force_original_aspect_ratio=decrease,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={project.fps},format=yuv420p'
+                vf = f'scale={width}:{content_height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:{bar_top}+({content_height}-ih)/2,setsar=1,fps={project.fps},format=yuv420p'
                 af = f'aresample=48000,aformat=channel_layouts=stereo,volume={0 if clip.muted else clip.volume},apad'
                 if clip.fade:
                     vf += f',fade=t=in:d={clip.fade},fade=t=out:st={clip.duration-clip.fade}:d={clip.fade}'
@@ -185,20 +187,23 @@ class Renderer:
             if extend > 0:
                 filters.append(f'[0:v:0]tpad=stop_mode=add:stop_duration={extend}[extended]')
                 video_label = 'extended'
-            titles=([(project.title,0,project.duration)] if project.title else [])+[(t.text,t.at,t.end) for t in project.text_clips]
-            for title_index,(title_text,title_start,title_end) in enumerate(titles):
-                # Qt paints Unicode text, preserving Sinhala shaping without filter escaping.
-                from PySide6.QtGui import QImage, QPainter, QColor, QFont
-                from PySide6.QtCore import Qt, QRect
-                overlay = QImage(width, height, QImage.Format.Format_ARGB32)
-                overlay.fill(Qt.GlobalColor.transparent)
-                painter = QPainter(overlay)
-                painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-                painter.setFont(QFont('Nirmala UI', max(14, height // 22)))
-                painter.fillRect(0, height * 3 // 4, width, height // 4, QColor(0, 0, 0, 140))
-                painter.setPen(QColor('white'))
-                painter.drawText(QRect(20, height * 3 // 4, width-40, height // 4), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, title_text)
-                painter.end()
+            if project.frame.enabled:
+                boxes=[]
+                if bar_top:
+                    boxes.append(f'drawbox=x=0:y=0:w=iw:h={bar_top}:color=0x{project.frame.top_color[1:]}:t=fill')
+                if bar_bottom:
+                    boxes.append(f'drawbox=x=0:y={height-bar_bottom}:w=iw:h={bar_bottom}:color=0x{project.frame.bottom_color[1:]}:t=fill')
+                if boxes:
+                    filters.append(f'[{video_label}]'+','.join(boxes)+'[framed]')
+                    video_label='framed'
+            titles=([(project.title,0,project.duration,project.title_style,None)] if project.title else [])+[(t.text,t.at,t.end,t.style,None) for t in project.text_clips]
+            if project.frame.enabled:
+                if bar_top and project.frame.top_text:
+                    titles.append((project.frame.top_text,0,project.duration,project.frame.top_style,'top'))
+                if bar_bottom and project.frame.bottom_text:
+                    titles.append((project.frame.bottom_text,0,project.duration,project.frame.bottom_style,'bottom'))
+            for title_index,(title_text,title_start,title_end,style,region) in enumerate(titles):
+                overlay=paint_text(project,width,height,title_text,style,region)
                 title_path=work/f'title-{title_index}.png'
                 overlay.save(str(title_path))
                 args += ['-i', str(title_path)]
@@ -208,7 +213,7 @@ class Renderer:
                 next_input+=1
             if filters:
                 args += ['-filter_complex', ';'.join(filters)]
-            args += ['-map', f'[{video_label}]' if video_label=='extended' or video_label.startswith('vtitle') else video_label]
+            args += ['-map', f'[{video_label}]' if video_label!='0:v:0' else video_label]
             args += ['-map', '[amixed]' if project.audio_clips else ('0:a:0' if project.clips else '1:a:0')]
             args += ['-c:v', 'libx264', '-preset', 'ultrafast' if preview else 'veryfast', '-crf', '25' if preview else '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-t', str(project.duration)]
             staged = work / 'output.mp4'

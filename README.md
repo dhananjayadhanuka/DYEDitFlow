@@ -10,6 +10,18 @@ On this computer, dependencies are now installed. Close/reopen the app using `ru
 
 The app starts in **English** on every launch. Select **Sinhala** from the language control when needed.
 
+## Colored frames, captions, emoji and font styling
+
+Click **Frames & text** above the viewer to open the new Frame design inspector. **Social portrait preset (9:16)** sets a 720×1280 canvas with reference-style top/bottom bars. The full original video is scaled to fit the remaining area, retaining its aspect ratio; it is not cropped or overwritten. Letterboxing can remain where the source and available area have different aspect ratios.
+
+- **Bars**: enable/disable frames, set independent top/bottom heights (%) and colors. Total bar height is limited to 75% to keep video visible. Apply frame/Apply changes commits the settings.
+- **Text style**: choose Top bar caption, Bottom bar caption, Selected text clip, or Whole-video title. Enter Sinhala/English/multiline text, insert or paste emoji, select font family, size (8–200 output pixels), color, bold/italic, position and optional text-background strip. Caption targets automatically use their corresponding bar. Selected timed text can be positioned at video top/center/bottom or inside either bar.
+- **Apply changes**, then **Preview full design** to explicitly render the composite. Styling edits never start rendering automatically. This enables All tracks so the preview includes frames/captions. Source monitoring still shows the untouched original.
+
+The inspector separates Clip & text from Frame design, with Bars/Text style subsections, refreshed dark/light colors and clear accent actions. Styles use the same Qt text painter and frame geometry for preview/export; preview font sizes scale with resolution. Emoji rendering depends on installed fonts/Qt; **Segoe UI Emoji** is available on many Windows installations. Font-family names are saved, not font files, and missing fonts on another machine may fall back. No fonts are bundled by this change. Font/color animation and typewriter effects are not implemented yet.
+
+Projects now save as **schema v5** with frame/typography settings; v1–v4 open with default no-frame styling. Range exports preserve the frame and styled text in All tracks mode; standalone clip exports preserve the frame/global-title style. Media-only selection previews remain isolated; use Preview full design for composition styling.
+
 Clip editing tools now live in a fixed horizontal row immediately above the timeline: selected-clip label, playhead time, Split, previous/next, Duplicate, Delete, Mute/Unmute, Trim area, Text, Voice (source-audio separation), Undo/Redo and zoom. Click the intended clip first; unavailable tools are disabled. The row stays outside the movable/scrollable media/property panels. On narrow windows, the tool and area-control rows scroll horizontally rather than forcing controls off-screen. Previous/next reorder video clips; audio/text move one project frame per click. Text deletion targets the selected text, not the previous media clip.
 
 ```powershell
