@@ -132,4 +132,12 @@ Owner chose TND Edit. Updated window/application/dialog names, default MP4 filen
 
 Validation: existing UI tests **21 passed** and model tests **8 passed**; diff whitespace check clean. No renderer change or installer build was needed for the branding edit.
 
+## Completion preparation and extended validation — 2026-11-15
+
+Added three bounded readiness regressions: completed 60-second synthetic 1080p export/full decode/late-range render, actual separate app-process termination after autosave, and injected atomic-replace failure. All three passed. Added scripts/release_check.py for repeatable full tests + dependency/build/license/hash inventory; executed successfully with **50 tests passed in 93.337 seconds**, pip check clean. The export/decode/late-range workload took 58.113 seconds for the generated 640×360 source, output 14,286,226 bytes and 1799 decoded frames within the one-frame tolerance; this is not a heavy native-1080p/real-time performance claim.
+
+Generated and verified portable synthetic media/project/manifest/ZIP through scripts/generate_test_media.py; all outputs remain in ignored .cache. Recorded GPLv3+ FFmpeg executable evidence and PySide/shiboken LGPL/GPL wheel metadata. Official-source licensing audit and the remaining corresponding-source/notices/bundle tasks are in DEPENDENCY_AUDIT.md; distribution clearance is not complete.
+
+Prepared RELEASE_PLAN.md with concrete ordered gates and CLEAN_WINDOWS_TEST.md with unexecuted acceptance rows. Current host is Windows 10 with development dependencies; Hyper-V inventory remained permission-denied even through the available elevated tool. No VM/settings were changed, packaging tools installed, installer built or public binary distributed. A clean Windows 10/11 environment and redistribution completion are still required. Asked the owner which clean test environment is available; do not infer an answer.
+
 Validation: full suite **30 tests passed**; subsequent targeted UI suite **13 passed** after the final live-range-preview and scrolling changes. Added drag/handle/default-English/export-wiring checks, non-mutating multi-clip/music range slicing and real MP4 range export with expected red/blue frames, one-second duration and retained music. Earlier source seek/export tests still pass. No claim of native visual QA or full CapCut feature parity is made. Prior commit b1e5250 was local-only after GitHub returned an empty reply; push status is reported separately in chat after attempting synchronization.

@@ -92,7 +92,7 @@ There is no installer yet. Windows 10/11 clean-machine compatibility, performanc
 
 ## Tests
 
-Latest executed validation: [2026-11-15 test report](docs/TEST_REPORT_2026-11-15.md), **47 passed**. Includes active cancellation, generated format inputs and autosave recovery; clean-machine installer validation remains pending.
+Latest executed validation: **50 passed** through `scripts/release_check.py`, including a completed synthetic 60-second 1080p export, actual process-termination snapshot recovery and atomic-save failure handling. See [release plan and remaining gates](docs/RELEASE_PLAN.md), [test report](docs/TEST_REPORT_2026-11-15.md) and [dependency audit](docs/DEPENDENCY_AUDIT.md). Clean Windows 10/11 and installer validation remain pending.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

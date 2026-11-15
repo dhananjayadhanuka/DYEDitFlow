@@ -1,6 +1,6 @@
 # Validation report — 2026-11-15
 
-Result: **47 tests passed; no failures or skips.** This validates the tested prototype paths, not a bug-free application or installer release.
+Latest result: **50 tests passed; no failures or skips**, via scripts/release_check.py. This validates the tested prototype paths, not a bug-free application or installer release. The original 47-test session below is retained; follow-up evidence is appended.
 
 ## Execution environment
 
@@ -50,3 +50,15 @@ The new acceptance tests initially reproduced the failure, then passed after the
 - Unimplemented roadmap features such as a true interactive multitrack video compositor, thumbnails/waveforms and several effects.
 
 Do not label these pending items passed, or call this a production-ready v1 solely from this suite.
+
+## Extended readiness run
+
+Command: `.venv\Scripts\python.exe scripts\release_check.py`. Result: 50 tests, OK, 93.337 seconds; pip check passed. Local JSON contains package licenses, FFmpeg build/license output and its SHA-256.
+
+New tests cover:
+
+- A completed 60-second 1080p/30 H.264/AAC render with bars/timed text from a **640×360 synthetic moving-pattern source**, full output decode and a later 50–52 second range. Work after source creation took 58.113 seconds; output 14,286,226 bytes, 1799 decoded frames within the one-frame tolerance of nominal 1800. Source hash unchanged. Not a native-1080p camera/video benchmark or memory measurement.
+- Actual termination of a separate Qt app process **after** its completed autosave, followed by successful recovery of text/media references. This supersedes the earlier blanket process-kill limitation but does not simulate power loss or a kill during the write itself.
+- Injected atomic-replace failure preserving the previous saved project and cleaning the temporary save.
+
+Synthetic clean-Windows input files and a ZIP were generated in ignored .cache. Dependency inventory was reviewed; distribution compliance remains incomplete. Hyper-V inventory access was denied by Windows even through the available elevated tool; no clean VM was started/changed. See RELEASE_PLAN.md for exact remaining work and CLEAN_WINDOWS_TEST.md for the prepared execution sheet.
