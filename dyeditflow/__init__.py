@@ -1,1 +1,1 @@
-"""DYEDitFlow development prototype."""
+"""TND Edit development prototype (legacy Python package name: dyeditflow)."""

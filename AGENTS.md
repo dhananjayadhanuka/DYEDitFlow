@@ -1,4 +1,6 @@
-# DYEDitFlow working instructions
+# TND Edit working instructions
+
+Product renamed by the owner to TND Edit on 2026-11-15. Keep the existing GitHub remote, dyeditflow package, .dyeproj format and legacy recovery directory stable unless a migration is explicitly implemented and tested.
 
 Owner's original brief was supplied in chat and previously stored at `C:\Users\Dhanuka_Dhnanjaya\Downloads\AGENTS.md`. That external file was missing on 2026-11-14. The supplied chat brief remains authoritative; see docs/ROADMAP.md for the retained product direction.
 

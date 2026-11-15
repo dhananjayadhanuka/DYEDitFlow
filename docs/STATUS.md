@@ -126,4 +126,10 @@ Ran the existing 42 tests, then added five acceptance regressions: actual genera
 
 Final full suite: **47 passed in 37.563 seconds**, no skips. `pip check` reports no broken requirements. Environment: Windows 10 build 19045, Python 3.14.3, PySide6 6.10.1, bundled FFmpeg 7.1 essentials. Detailed evidence and pending gates are in docs/TEST_REPORT_2026-11-15.md. No installer build or distribution was performed.
 
+## Product renamed to TND Edit — 2026-11-15
+
+Owner chose TND Edit. Updated window/application/dialog names, default MP4 filename, setup/launcher display and current product documentation. Centralized the public name in branding.py. Kept the dyeditflow package, .dyeproj format, legacy DYEDitFlow recovery directory and existing GitHub remote stable for compatibility; no project/media migration or repository rename was performed. Historical test reports retain the former name.
+
+Validation: existing UI tests **21 passed** and model tests **8 passed**; diff whitespace check clean. No renderer change or installer build was needed for the branding edit.
+
 Validation: full suite **30 tests passed**; subsequent targeted UI suite **13 passed** after the final live-range-preview and scrolling changes. Added drag/handle/default-English/export-wiring checks, non-mutating multi-clip/music range slicing and real MP4 range export with expected red/blue frames, one-second duration and retained music. Earlier source seek/export tests still pass. No claim of native visual QA or full CapCut feature parity is made. Prior commit b1e5250 was local-only after GitHub returned an empty reply; push status is reported separately in chat after attempting synchronization.

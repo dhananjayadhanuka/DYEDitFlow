@@ -25,6 +25,7 @@ from .timeline import Timeline
 from .i18n import TEXT
 from .parts import plan_parts, PartsExporter
 from .design import DesignPanel
+from .branding import APP_NAME,LEGACY_DATA_DIRECTORY
 
 
 class PreviewVideo(QVideoWidget):
@@ -120,10 +121,10 @@ class Window(QMainWindow):
         self.range_ended=False
         self.scope_kind='video'
         self.scope_index=-1
-        self.recovery = Path(os.environ.get('LOCALAPPDATA', tempfile.gettempdir())) / 'DYEDitFlow' / 'recovery.dyeproj'
+        self.recovery = Path(os.environ.get('LOCALAPPDATA', tempfile.gettempdir())) / LEGACY_DATA_DIRECTORY / 'recovery.dyeproj'
         self.resize(1150, 760)
         self.setAcceptDrops(True)
-        self.setWindowTitle('DYEDitFlow • Video Studio')
+        self.setWindowTitle(f'{APP_NAME} • Video Studio')
         self.player = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
         self.audio.setVolume(.7)
@@ -453,7 +454,7 @@ class Window(QMainWindow):
         if self.language=='en' and any('\u0d80'<=c<='\u0dff' for c in message):
             # Legacy bilingual messages separate the complete English message with '/'.
             message = message.split(' / ')[0]
-        QMessageBox.warning(self, 'DYEDitFlow', message)
+        QMessageBox.warning(self, APP_NAME, message)
 
     def show_design(self):
         self.design.reload()
@@ -1092,7 +1093,7 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
     def open(self):
         if not self.confirm_discard():
             return
-        path, _ = QFileDialog.getOpenFileName(self, 'Open project', '', 'DYEDitFlow (*.dyeproj)')
+        path, _ = QFileDialog.getOpenFileName(self, 'Open project', '', f'{APP_NAME} project (*.dyeproj)')
         if path:
             try:
                 project = Project.load(path)
@@ -1110,7 +1111,7 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
         path = self.filename
         if not path:
             folder = Path.home() / 'Documents' / 'My Video Projects'
-            path, _ = QFileDialog.getSaveFileName(self, 'Save project', str(folder / 'Untitled.dyeproj'), 'DYEDitFlow (*.dyeproj)')
+            path, _ = QFileDialog.getSaveFileName(self, 'Save project', str(folder / 'Untitled.dyeproj'), f'{APP_NAME} project (*.dyeproj)')
         if not path:
             return False
         if not path.lower().endswith('.dyeproj'):
@@ -1121,7 +1122,7 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
             self.filename, self.dirty = path, False
             self.recovery.unlink(missing_ok=True)
             self.statusBar().showMessage(self.t(f'Project saved: {path} — use Export video for MP4',f'Project Save කළා: {path} — MP4 සඳහා Export video භාවිත කරන්න'))
-            self.setWindowTitle(f'DYEDitFlow • {Path(path).name}')
+            self.setWindowTitle(f'{APP_NAME} • {Path(path).name}')
             return True
         except Exception as error:
             self.error(error)
@@ -1159,7 +1160,7 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
         if not self.project.clips and not self.project.audio_clips and not self.project.text_clips:
             self.error('Import a video or audio file first / මුලින් Video හෝ Audio එකතු කරන්න')
             return
-        path, _ = QFileDialog.getSaveFileName(self, 'Export MP4 — choose a new filename', str(Path.home() / 'Videos' / 'DYEDitFlow.mp4'), 'MP4 (*.mp4)')
+        path, _ = QFileDialog.getSaveFileName(self, 'Export MP4 — choose a new filename', str(Path.home() / 'Videos' / f'{APP_NAME}.mp4'), 'MP4 (*.mp4)')
         if path:
             self.start_render(path if path.lower().endswith('.mp4') else path+'.mp4', False)
 
@@ -1435,7 +1436,7 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
 
 def main():
     app = QApplication.instance() or QApplication([])
-    app.setApplicationName('DYEDitFlow')
+    app.setApplicationName(APP_NAME)
     window = Window()
     window.show()
     return app.exec()

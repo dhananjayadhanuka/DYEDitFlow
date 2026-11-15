@@ -1,4 +1,6 @@
-# DYEDitFlow — development prototype
+# TND Edit — development prototype
+
+Previously named DYEDitFlow. The app's visible name is now TND Edit. Existing `.dyeproj` projects, the internal `dyeditflow` package and `%LOCALAPPDATA%/DYEDitFlow` recovery location remain compatible. The existing GitHub repository is still named DYEDitFlow.
 
 Offline Windows video editor under development. This is **not v1.0** and not an installer release.
 

@@ -1,4 +1,5 @@
 @echo off
+title TND Edit
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" (
   echo Please open setup.bat first to install the development environment.

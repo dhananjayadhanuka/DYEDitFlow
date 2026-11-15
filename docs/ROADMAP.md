@@ -4,7 +4,7 @@ The original external Downloads/AGENTS.md was missing on 2026-11-14. Its content
 
 ## Product
 
-DYEDitFlow: an offline, account-free, watermark-free Windows 10/11 x64 desktop video editor. Sinhala/English UI and titles/subtitles, dark/light themes. Versioned non-destructive .dyeproj projects. Windows installers eventually work without Python or development tools. No automatic update checks or paid purchases without authorization.
+TND Edit (formerly DYEDitFlow): an offline, account-free, watermark-free Windows 10/11 x64 desktop video editor. Sinhala/English UI and titles/subtitles, dark/light themes. Versioned non-destructive .dyeproj projects. Windows installers eventually work without Python or development tools. No automatic update checks or paid purchases without authorization.
 
 ## Requirements still being pursued
 

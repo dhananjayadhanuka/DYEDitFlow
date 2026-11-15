@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-echo DYEDitFlow development setup - Internet required for dependencies.
+echo TND Edit development setup - Internet required for dependencies.
 if not exist ".venv\Scripts\python.exe" (
   python -m venv .venv
   if errorlevel 1 goto failed
