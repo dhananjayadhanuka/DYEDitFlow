@@ -90,6 +90,8 @@ There is no installer yet. Windows 10/11 clean-machine compatibility, performanc
 
 ## Tests
 
+Latest executed validation: [2026-11-15 test report](docs/TEST_REPORT_2026-11-15.md), **47 passed**. Includes active cancellation, generated format inputs and autosave recovery; clean-machine installer validation remains pending.
+
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```

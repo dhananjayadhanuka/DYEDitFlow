@@ -36,6 +36,7 @@ class Timeline(QWidget):
         self.range_limits=(0,0)
         self.setAcceptDrops(True)
         self.setMouseTracking(True)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setToolTip('Click ruler to seek. Drag video clips to reorder; drag audio horizontally to move. Ctrl+B splits at the playhead.')
 
     def set_project(self, project, selection):
@@ -144,6 +145,7 @@ class Timeline(QWidget):
     def mousePressEvent(self, event):
         if event.button()!=Qt.MouseButton.LeftButton or not self.project:
             return
+        self.setFocus(Qt.FocusReason.MouseFocusReason)
         point = event.position()
         if self.selection_range and point.y()<=self.ruler:
             start,end=self.selection_range

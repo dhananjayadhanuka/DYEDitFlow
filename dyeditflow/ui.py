@@ -16,7 +16,7 @@ from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
     QHBoxLayout, QPushButton, QListWidget, QLabel, QDoubleSpinBox, QFormLayout,
     QLineEdit, QComboBox, QFileDialog, QMessageBox, QSplitter, QProgressBar,
-    QSlider, QGroupBox, QScrollArea, QCheckBox, QInputDialog, QTabWidget)
+    QSlider, QGroupBox, QScrollArea, QCheckBox, QInputDialog, QTabWidget, QAbstractSpinBox, QPlainTextEdit)
 
 from .model import Clip, AudioClip, TextClip, Project
 from .engine import Renderer, inspect_media, Cancelled
@@ -428,7 +428,7 @@ class Window(QMainWindow):
         self.cancel.clicked.connect(lambda: self.job.renderer.cancel() if self.job else None)
         bottom.addWidget(self.cancel)
         layout.addLayout(bottom)
-        for key, callback in [('Ctrl+N', self.new), ('Ctrl+O', self.open), ('Ctrl+S', self.save), ('Ctrl+E', self.export), ('Ctrl+Z', self.undo), ('Ctrl+Y', self.redo), ('Ctrl+B', self.split_clip), ('Space', self.play), ('Delete', self.delete)]:
+        for key, callback in [('Ctrl+N', self.new), ('Ctrl+O', self.open), ('Ctrl+S', self.save), ('Ctrl+E', self.export), ('Ctrl+Z', self.undo), ('Ctrl+Y', self.redo), ('Ctrl+B', self.split_clip), ('Space', self.play), ('Delete', self.delete_selected)]:
             action = QAction(self)
             action.setShortcut(QKeySequence(key))
             action.triggered.connect(callback)
@@ -1043,6 +1043,11 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
             self.checkpoint()
             self.active_entries().insert(row+1, deepcopy(self.active_entries()[row]))
             self.refresh(row+1)
+
+    def delete_selected(self):
+        if isinstance(QApplication.focusWidget(),(QLineEdit,QPlainTextEdit,QAbstractSpinBox)):
+            return
+        self.clip_action('Delete')
 
     def delete(self):
         row = self.active_list().currentRow()
