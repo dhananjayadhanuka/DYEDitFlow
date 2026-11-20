@@ -162,3 +162,10 @@ Added a gold right-edge photo handle, horizontal resize cursor and temporary geo
 A real 1-frame red + 2-frame blue export regression exposed intermediate AAC padding shifting tiny clip boundaries. Normalized segments now use precise-timebase MOV with PCM audio, encoded to AAC only at final output. Cache keys invalidate the previous segment format. This uses more temporary audio disk space (48 kHz stereo PCM) but avoids per-clip AAC priming delays. No source media changes or schema changes.
 
 Validation: full suite **56 passed in 125.074 seconds** with the PCM intermediate renderer and mouse editing; final image/animation suite **7 passed in 17.726 seconds** including import-frame selection/cancel added subsequently. Exact 3-frame red/blue output verified by decoding every frame. pip check and diff whitespace checks clean. No installer or compatibility claim.
+
+
+## Keep media import accessible — 2026-11-20
+
+Owner screenshot showed the media list scrolled with Import audio below the viewport, leading to accidental Separate source audio clicks. Moved video/image/audio import buttons into a fixed panel above the scrollable media lists. Audio action is explicitly labeled Import audio / music and accented, and remains covered by job-disable and translation handling. Existing separate-source-audio tool remains distinct inside media controls. No media/renderer behavior changed.
+
+Validation: image/UI regression suite 8 passed in 10.181 seconds, including visible-region and actual button/dialog routing checks at both scroll extremes; editing suite 21 passed in 1.475 seconds. No owner project or running app was closed or changed.

@@ -174,6 +174,28 @@ class ImageTests(unittest.TestCase):
             window.dirty=False
             window.close()
 
+    def test_audio_import_stays_visible_outside_scrolling_media(self):
+        with patch('dyeditflow.ui.QTimer.singleShot'):
+            window=Window()
+        try:
+            window.resize(1150,760)
+            window.show()
+            self.app.processEvents()
+            self.assertIs(window.audio_import.parentWidget(),window.import_panel)
+            self.assertFalse(window.media_scroll.isAncestorOf(window.audio_import))
+            for value in (0,window.media_scroll.verticalScrollBar().maximum()):
+                window.media_scroll.verticalScrollBar().setValue(value)
+                self.app.processEvents()
+                self.assertTrue(window.audio_import.isVisible())
+                self.assertTrue(window.audio_import.visibleRegion().contains(window.audio_import.rect().center()))
+                with patch('dyeditflow.ui.QFileDialog.getOpenFileNames',return_value=([],'')) as dialog:
+                    QTest.mouseClick(window.audio_import,Qt.MouseButton.LeftButton)
+                    dialog.assert_called_once()
+                    self.assertIn('audio',dialog.call_args.args[1].lower())
+        finally:
+            window.dirty=False
+            window.close()
+
     def test_supported_image_formats(self):
         for extension in ('png','jpg','jpeg','bmp','webp'):
             with self.subTest(extension=extension):
