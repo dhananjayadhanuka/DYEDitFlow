@@ -16,3 +16,10 @@
 App update කළාම වසා නැවත shortcut එකෙන් විවෘත කරන්න. Source files සහ projects GitHub වෙත යැවෙන්නේ නැහැ. මේ shortcut එක වෙන computer එකකට copy කිරීමෙන් app එක install වෙන්නේ නැහැ.
 
 යමක් වැඩ නොකළොත් error message එක සහ කළ ක්‍රියාව සටහන් කරන්න. Clean Windows/installer පරීක්ෂාව තවම අවසන් නැති නිසා සියලු computers වල වැඩ කරන බවට තහවුරු කර නැහැ.
+
+
+## පින්තූරවලින් video එකක් හදන්න
+
+**Import images** ඔබලා PNG/JPG/JPEG/BMP/still WebP පින්තූර තෝරන්න. එකක් මුලින් තත්පර 5 බැගින් timeline එකට එනවා. පින්තූරය තෝරා **Trim start = 0**, **Trim end = අවශ්‍ය තත්පර ගණන**, ඉන්පසු **Apply** කරන්න. Clip split කර ඇත්නම් එහි කාලය Trim end සහ Trim start අතර වෙනසයි. Timeline එකෙන් අනුපිළිවෙළ වෙනස් කරන්න; අවශ්‍ය නම් video clips අතරටත් පින්තූර දාන්න.
+
+**Import audio** වලින් music එකතු කරලා image sequence එක ඉවර වෙන තැනට audio trim කරන්න. **Render preview** වලින් බලලා **Save project** සහ **Export video (MP4)** භාවිත කරන්න. Images තිබෙන මුල් files මකන්න එපා. මේක still images එකින් එක පෙන්වන video එකක්; චරිත චලනය කරන animation එකක් නොවේ.

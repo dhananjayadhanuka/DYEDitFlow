@@ -14,6 +14,14 @@ On this computer, dependencies are now installed. Close/reopen the app using `ru
 
 The app starts in **English** on every launch. Select **Sinhala** from the language control when needed.
 
+## Make a video from images
+
+Use **Import images** above the Video list, or drop still images onto the timeline. PNG, JPG/JPEG, BMP and still WebP are supported. Images start as **5-second clips**, in the order supplied by the file picker. Reorder them in the timeline to set the desired sequence. Select an image clip, set **Trim start = 0** and **Trim end** to the number of seconds it should remain visible, then **Apply**. After splitting, duration is Trim end minus Trim start; source times do not select different frames of a still image. The maximum end is 86400 seconds.
+
+Images share the sequential video lane: split, trim, duplicate, delete, reorder, selection/range export and project save/open work with them. Video clips can be placed between photos. Images fit inside the output while preserving their aspect ratio; uncovered areas are black unless frame bars cover them. Source seeking shows the still image. Use **Render preview** (or Play) to generate timed playback; add **Import audio** music, text or frame captions, then **Export video (MP4)** for the finished slideshow. Music longer than the image sequence extends the output with black, so trim music to the desired end. Source images remain unchanged and must remain available when reopening the project.
+
+Animated GIF/WebP playback, image overlays, automatic photo motion/zoom and transition effects are not included. This adds still-image clips, not character animation. Existing schema v5 stores image paths/clip timings without a format change.
+
 ## Colored frames, captions, emoji and font styling
 
 Click **Frames & text** above the viewer to open the new Frame design inspector. **Social portrait preset (9:16)** sets a 720×1280 canvas with reference-style top/bottom bars. The full original video is scaled to fit the remaining area, retaining its aspect ratio; it is not cropped or overwritten. Letterboxing can remain where the source and available area have different aspect ratios.
@@ -88,13 +96,13 @@ Sequential video clips; overlapping imported audio with timeline start/trim/volu
 
 ## Still required before v1
 
-True multitrack video compositing and interactive playback, image import, subtitles, transforms and filters, transitions, persistent proxy management, missing-media relinking, project ZIP packaging, recent projects, complete translations, layout persistence, settings migration, and further disk-space estimation. FFprobe is used if installed; the current development fallback reads FFmpeg metadata. An offline distribution must bundle a verified FFprobe build.
+True multitrack video compositing and interactive playback, subtitles, transforms and filters, transitions, persistent proxy management, missing-media relinking, project ZIP packaging, recent projects, complete translations, layout persistence, settings migration, and further disk-space estimation. FFprobe is used if installed; the current development fallback reads FFmpeg metadata. An offline distribution must bundle a verified FFprobe build.
 
 There is no installer yet. Windows 10/11 clean-machine compatibility, performance on the owner's laptop, audible playback, Sinhala font appearance and preview/export parity need actual testing. The currently downloaded FFmpeg binary and Qt packages require redistribution/license review and notices before packaging. Do not distribute this development folder as an installer.
 
 ## Tests
 
-Latest executed validation: **50 passed** through `scripts/release_check.py`, including a completed synthetic 60-second 1080p export, actual process-termination snapshot recovery and atomic-save failure handling. See [release plan and remaining gates](docs/RELEASE_PLAN.md), [test report](docs/TEST_REPORT_2026-11-15.md) and [dependency audit](docs/DEPENDENCY_AUDIT.md). Clean Windows 10/11 and installer validation remain pending.
+Latest executed validation (2026-11-20): **53 passed** in the full unittest run (131.629 seconds), followed by **4 image tests passed** after the final mixed-media/stale-position regression additions; pip check passed. Earlier release-check evidence included including a completed synthetic 60-second 1080p export, actual process-termination snapshot recovery and atomic-save failure handling. See [release plan and remaining gates](docs/RELEASE_PLAN.md), [test report](docs/TEST_REPORT_2026-11-15.md) and [dependency audit](docs/DEPENDENCY_AUDIT.md). Clean Windows 10/11 and installer validation remain pending.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

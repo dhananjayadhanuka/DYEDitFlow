@@ -10,7 +10,7 @@ import time
 os.environ.setdefault('QT_FFMPEG_DECODING_HW_DEVICE_TYPES', ',')
 
 from PySide6.QtCore import Qt, QThread, Signal, QUrl, QTimer
-from PySide6.QtGui import QAction, QKeySequence
+from PySide6.QtGui import QAction, QKeySequence, QImageReader, QPixmap
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QVBoxLayout,
     QSlider, QGroupBox, QScrollArea, QCheckBox, QInputDialog, QTabWidget, QAbstractSpinBox, QPlainTextEdit)
 
 from .model import Clip, AudioClip, TextClip, Project
-from .engine import Renderer, inspect_media, Cancelled
+from .engine import Renderer, inspect_media, Cancelled, is_image
 from .cache import PreviewCache
 from .timeline import Timeline
 from .i18n import TEXT
@@ -161,6 +161,11 @@ class Window(QMainWindow):
         self.video_import.clicked.connect(self.import_files)
         self.buttons.append((self.video_import,'Video එකතු කරන්න','Import video'))
         left.addWidget(self.video_import)
+        self.image_import=QPushButton('Import images')
+        self.image_import.clicked.connect(self.import_images)
+        self.image_import.setToolTip('Still images start at 5 seconds. Select a clip and change Trim end, then Apply, to set its duration.')
+        self.buttons.append((self.image_import,'පින්තූර එකතු කරන්න','Import images'))
+        left.addWidget(self.image_import)
         detach=QPushButton('Separate source audio')
         detach.clicked.connect(self.detach_audio)
         left.addWidget(detach)
@@ -611,7 +616,7 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
                 self.player.pause()
 
     def position_changed(self, value):
-        if self.preview_mode=='none':
+        if self.preview_mode in ('none','image'):
             return
         if self.pending_source_position is not None:
             return  # Ignore positions from the previous source during a load.
@@ -672,6 +677,7 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
             at = end
         self.invalidate_preview()
         self.video.hide()
+        self.blank_preview.clear()
         self.blank_preview.show()
         self.update_preview_label()
 
@@ -684,6 +690,20 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
         self.open_source(clip,at,clip.start,True)
 
     def open_source(self, clip, at, position, autoplay):
+        if is_image(clip.path):
+            self.invalidate_preview()
+            reader=QImageReader(clip.path)
+            reader.setAutoTransform(True)
+            pixmap=QPixmap.fromImage(reader.read())
+            self.blank_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.blank_preview.setPixmap(pixmap.scaled(self.blank_preview.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            self.video.hide()
+            self.blank_preview.show()
+            self.preview_mode='image'
+            self.set_playhead(at+position-clip.start)
+            if autoplay:
+                self.preview()
+            return
         url = QUrl.fromLocalFile(clip.path)
         reuse = self.preview_mode=='source' and self.player.source()==url
         if not reuse:
@@ -842,6 +862,12 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
         paths, _ = QFileDialog.getOpenFileNames(self, 'Import existing videos — select files, not a new name', '', 'Video (*.mp4 *.mov *.mkv *.avi *.webm);;All files (*)')
         self.add_files(paths)
 
+    def import_images(self):
+        if self.job:
+            return
+        paths, _ = QFileDialog.getOpenFileNames(self, self.t('Import still images (5 seconds each)', 'පින්තූර එකතු කරන්න (තත්පර 5 බැගින්)'), '', 'Images (*.png *.jpg *.jpeg *.bmp *.webp)')
+        self.add_files(paths)
+
     def import_audio(self):
         if self.job:
             return
@@ -861,7 +887,7 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
                         raise ValueError('This file has no audio stream')
                     audios.append(AudioClip(str(Path(path).resolve()), 0, meta['duration'], at=at))
                 else:
-                    videos.append(Clip(str(Path(path).resolve()), 0, meta['duration']))
+                    videos.append(Clip(str(Path(path).resolve()), 0, 5.0 if meta.get('image') else meta['duration']))
             except Exception as error:
                 self.error(f'{Path(path).name}: {error}')
         if videos or audios:

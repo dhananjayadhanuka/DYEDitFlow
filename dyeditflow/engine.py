@@ -14,10 +14,23 @@ FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
 FLAGS = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
 
 
+IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".webp"}
+
+def is_image(path):
+    return Path(path).suffix.lower() in IMAGE_EXTENSIONS
+
 def inspect_media(path):
     path = str(Path(path).resolve())
     if not Path(path).is_file():
         raise ValueError('Media file not found')
+    if is_image(path):
+        from PySide6.QtGui import QImageReader
+        reader = QImageReader(path)
+        reader.setAutoTransform(True)
+        image = reader.read()
+        if image.isNull() or reader.supportsAnimation():
+            raise ValueError('Choose a readable still PNG, JPEG, BMP or WebP image')
+        return {'duration': 86400.0, 'size': (image.width(), image.height()), 'video': True, 'audio': False, 'image': True}
     probe = shutil.which('ffprobe')
     if probe:
         import json
@@ -141,7 +154,10 @@ class Renderer:
                     raise ValueError('Video track contains an audio-only file; import it as audio')
                 if clip.end > metadata['duration'] + .05:
                     raise ValueError('Trim end exceeds source duration')
-                args = ['-ss', str(clip.start), '-i', clip.path]
+                if metadata.get('image'):
+                    args = ['-loop', '1', '-framerate', str(project.fps), '-i', clip.path]
+                else:
+                    args = ['-ss', str(clip.start), '-i', clip.path]
                 if not metadata['audio']:
                     args += ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']
                 vf = f'scale={width}:{content_height}:force_original_aspect_ratio=decrease:force_divisible_by=2,pad={width}:{height}:(ow-iw)/2:{bar_top}+({content_height}-ih)/2,setsar=1,fps={project.fps},format=yuv420p'
@@ -184,7 +200,7 @@ class Renderer:
             # A longer music track extends the project with black video.
             extend = max(0, project.duration-project.video_duration) if project.clips else 0
             video_label = '0:v:0'
-            if extend > 0:
+            if extend > 1e-8:
                 filters.append(f'[0:v:0]tpad=stop_mode=add:stop_duration={extend}[extended]')
                 video_label = 'extended'
             if project.frame.enabled:
