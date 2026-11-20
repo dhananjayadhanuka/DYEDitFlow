@@ -153,3 +153,12 @@ Added Import images beside video import and automatic still-image detection for 
 New integration checks decode actual output frames to verify image order and mixed image/video order, duration, audible sample energy, selected-range render, format coverage (PNG/JPG/JPEG/BMP/WebP), split/save/reopen/source preservation; UI checks import defaults, longer duration, static seek, undo and malformed-image rejection. The range test exposed tiny floating-point duration differences becoming an invalid scientific-notation tpad argument; renderer now ignores differences below 1e-8 seconds. Existing output preservation remains in effect.
 
 Validation: full unittest suite **53 passed in 131.629 seconds**; after the final stale-position guard and mixed-media regression addition, image suite **4 passed in 12.649 seconds**. pip check and git diff whitespace check passed. No clean-machine or installer claim is made.
+
+
+## Mouse photo duration and frame animation — 2026-11-20
+
+Added a gold right-edge photo handle, horizontal resize cursor and temporary geometry preview; release commits a single undoable frame-snapped image-duration edit. Escape discards the drag. Handles take precedence over a coincident playhead; Select area retains its own selection behavior. Minimum one frame, maximum source end 24 hours. Later sequential video/photos shift; independent audio/text does not. Invalid fade shortening is rejected without changing the project. Timeline zoom reaches 2000 px/s and supports frame-scale ruler ticks. Import images now offers a cancellable Frames per image prompt; 1 supports frame-by-frame animation, default remains the five-second equivalent. File drops retain five-second defaults.
+
+A real 1-frame red + 2-frame blue export regression exposed intermediate AAC padding shifting tiny clip boundaries. Normalized segments now use precise-timebase MOV with PCM audio, encoded to AAC only at final output. Cache keys invalidate the previous segment format. This uses more temporary audio disk space (48 kHz stereo PCM) but avoids per-clip AAC priming delays. No source media changes or schema changes.
+
+Validation: full suite **56 passed in 125.074 seconds** with the PCM intermediate renderer and mouse editing; final image/animation suite **7 passed in 17.726 seconds** including import-frame selection/cancel added subsequently. Exact 3-frame red/blue output verified by decoding every frame. pip check and diff whitespace checks clean. No installer or compatibility claim.

@@ -6,6 +6,9 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from PySide6.QtGui import QImage, QColor
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from dyeditflow.timeline import Timeline
 from PySide6.QtWidgets import QApplication
 from dyeditflow.engine import Renderer, inspect_media, FFMPEG, FLAGS
 from dyeditflow.model import Clip, AudioClip, Project
@@ -101,6 +104,75 @@ class ImageTests(unittest.TestCase):
             means=[sum(pixels[c::3])/len(pixels[c::3]) for c in range(3)]
             self.assertGreater(means[channel],100)
             self.assertLess(means[(channel+1)%3],60)
+
+    def test_image_edge_drag_frame_snap_cancel_and_playhead_priority(self):
+        project=Project([Clip(str(self.red),0,.2),Clip(str(self.blue),0,.2)])
+        timeline=Timeline()
+        timeline.set_project(project,('video',0))
+        timeline.set_zoom(1200)
+        timeline.show()
+        self.addCleanup(timeline.close)
+        changes=[]
+        timeline.image_resized.connect(lambda i,d:changes.append((i,d)))
+        y=timeline.ruler+15
+        edge=round(next(timeline.rectangles())[2].right())
+        timeline.set_position(.2)  # Resize handle wins even at the yellow playhead.
+        QTest.mousePress(timeline,Qt.MouseButton.LeftButton,pos=QPoint(edge,y))
+        self.assertIsNotNone(timeline.resizing)
+        QTest.mouseMove(timeline,QPoint(edge-120,y))
+        self.assertEqual(project.clips[0].duration,.2)  # Ghost only until release.
+        QTest.mouseRelease(timeline,Qt.MouseButton.LeftButton,pos=QPoint(edge-120,y))
+        self.assertEqual(changes,[(0,.1)])
+        QTest.mousePress(timeline,Qt.MouseButton.LeftButton,pos=QPoint(edge,y))
+        QTest.mouseMove(timeline,QPoint(edge+240,y))
+        QTest.keyClick(timeline,Qt.Key.Key_Escape)
+        QTest.mouseRelease(timeline,Qt.MouseButton.LeftButton,pos=QPoint(edge+240,y))
+        self.assertEqual(len(changes),1)
+        QTest.mousePress(timeline,Qt.MouseButton.LeftButton,pos=QPoint(edge,y))
+        QTest.mouseRelease(timeline,Qt.MouseButton.LeftButton,pos=QPoint(0,y))
+        self.assertEqual(changes[-1],(0,1/30))
+        timeline.select_range=True
+        self.assertIsNone(timeline.image_edge(QPoint(edge,y)))
+
+    def test_resize_commits_once_undo_save_and_single_frame_export(self):
+        with patch('dyeditflow.ui.QTimer.singleShot'):
+            window=Window()
+        try:
+            window.add_files([str(self.red),str(self.blue)])
+            window.resize_image(0,1/30)
+            self.assertAlmostEqual(window.project.clips[0].duration,1/30)
+            self.assertEqual(window.project.clips[1].duration,5)
+            window.undo()
+            self.assertEqual(window.project.clips[0].duration,5)
+            window.redo()
+            window.resize_image(1,2/30)
+            target=self.root/'frames.dyeproj'
+            window.project.save(target)
+            loaded=Project.load(target)
+            output=self.root/'animation.mp4'
+            Renderer().render(loaded,output)
+            pixels=self.ffmpeg('-i',str(output),'-vf','scale=1:1','-f','rawvideo','-pix_fmt','rgb24','pipe:1')
+            self.assertEqual(len(pixels),9)  # Exactly three exported frames.
+            self.assertGreater(pixels[0],180)
+            self.assertGreater(pixels[5],180)
+            self.assertGreater(pixels[8],180)
+        finally:
+            window.dirty=False
+            window.close()
+
+    def test_import_images_chooses_one_frame_and_cancel_does_not_import(self):
+        with patch('dyeditflow.ui.QTimer.singleShot'):
+            window=Window()
+        try:
+            with patch('dyeditflow.ui.QFileDialog.getOpenFileNames',return_value=([str(self.red),str(self.blue)],'')), patch('dyeditflow.ui.QInputDialog.getInt',return_value=(1,False)):
+                window.import_images()
+                self.assertEqual(window.project.clips,[])
+            with patch('dyeditflow.ui.QFileDialog.getOpenFileNames',return_value=([str(self.red),str(self.blue)],'')), patch('dyeditflow.ui.QInputDialog.getInt',return_value=(1,True)):
+                window.import_images()
+                self.assertEqual([c.duration for c in window.project.clips],[1/30,1/30])
+        finally:
+            window.dirty=False
+            window.close()
 
     def test_supported_image_formats(self):
         for extension in ('png','jpg','jpeg','bmp','webp'):

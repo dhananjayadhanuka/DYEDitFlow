@@ -163,7 +163,7 @@ class Window(QMainWindow):
         left.addWidget(self.video_import)
         self.image_import=QPushButton('Import images')
         self.image_import.clicked.connect(self.import_images)
-        self.image_import.setToolTip('Still images start at 5 seconds. Select a clip and change Trim end, then Apply, to set its duration.')
+        self.image_import.setToolTip('Choose frames per image on import. Drag the right edge of a photo clip to change its duration; zoom in for single frames.')
         self.buttons.append((self.image_import,'පින්තූර එකතු කරන්න','Import images'))
         left.addWidget(self.image_import)
         detach=QPushButton('Separate source audio')
@@ -366,7 +366,7 @@ class Window(QMainWindow):
         edit_bar.addStretch()
         edit_bar.addWidget(QLabel('Timeline zoom'))
         self.zoom = QSlider(Qt.Orientation.Horizontal)
-        self.zoom.setRange(5,200)
+        self.zoom.setRange(5,2000)
         self.zoom.setValue(50)
         self.zoom.setMaximumWidth(85)
         edit_bar.addWidget(self.zoom)
@@ -375,6 +375,7 @@ class Window(QMainWindow):
         self.timeline.seeked.connect(self.seek_timeline)
         self.timeline.audio_moved.connect(self.move_audio)
         self.timeline.video_moved.connect(self.reorder_video)
+        self.timeline.image_resized.connect(self.resize_image)
         self.timeline.files_dropped.connect(self.timeline_drop)
         self.timeline.text_moved.connect(self.move_text)
         self.timeline.range_changed.connect(self.set_range)
@@ -744,6 +745,28 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
         self.active_kind = 'audio'
         self.refresh(row)
 
+    def resize_image(self, row, duration):
+        if self.job or not 0<=row<len(self.project.clips):
+            return
+        old=self.project.clips[row]
+        if not is_image(old.path):
+            return
+        try:
+            frames=max(1,round(duration*self.project.fps))
+            clip=replace(old,end=old.start+frames/self.project.fps)
+            if clip.end>86400 or clip.fade>clip.duration/2:
+                raise ValueError('Remove the fade before shortening this image, and keep its end within 24 hours')
+            clip.validate()
+            if abs(clip.duration-old.duration)<1e-8:
+                return
+            self.checkpoint()
+            self.project.clips[row]=clip
+            self.active_kind='video'
+            self.refresh(row)
+            self.statusBar().showMessage(f'Image: {frames} frames / {clip.duration:.3f} s')
+        except ValueError as error:
+            self.error(error)
+
     def reorder_video(self, row, destination):
         if self.job or row==destination:
             return
@@ -865,8 +888,12 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
     def import_images(self):
         if self.job:
             return
-        paths, _ = QFileDialog.getOpenFileNames(self, self.t('Import still images (5 seconds each)', 'පින්තූර එකතු කරන්න (තත්පර 5 බැගින්)'), '', 'Images (*.png *.jpg *.jpeg *.bmp *.webp)')
-        self.add_files(paths)
+        paths, _ = QFileDialog.getOpenFileNames(self, self.t('Import still images', 'පින්තූර එකතු කරන්න'), '', 'Images (*.png *.jpg *.jpeg *.bmp *.webp)')
+        if not paths:
+            return
+        frames, accepted=QInputDialog.getInt(self,self.t('Image timing','පින්තූර කාලය'),self.t(f'Frames per image ({self.project.fps} FPS). Use 1 for frame-by-frame animation:',f'එක් පින්තූරයක frames ගණන ({self.project.fps} FPS). Animation සඳහා 1 යොදන්න:'),5*self.project.fps,1,86400*self.project.fps)
+        if accepted:
+            self.add_files(paths,image_frames=frames)
 
     def import_audio(self):
         if self.job:
@@ -874,7 +901,7 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
         paths, _ = QFileDialog.getOpenFileNames(self, 'Import existing audio / music', '', 'Audio (*.mp3 *.wav *.aac *.m4a *.flac *.ogg *.wma);;All files (*)')
         self.add_files(paths, 'audio')
 
-    def add_files(self, paths, kind=None, at=0):
+    def add_files(self, paths, kind=None, at=0, image_frames=None):
         if self.job or not paths:
             return
         videos, audios = [], []
@@ -887,7 +914,7 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34
                         raise ValueError('This file has no audio stream')
                     audios.append(AudioClip(str(Path(path).resolve()), 0, meta['duration'], at=at))
                 else:
-                    videos.append(Clip(str(Path(path).resolve()), 0, 5.0 if meta.get('image') else meta['duration']))
+                    videos.append(Clip(str(Path(path).resolve()), 0, ((image_frames/self.project.fps) if image_frames is not None else 5.0) if meta.get('image') else meta['duration']))
             except Exception as error:
                 self.error(f'{Path(path).name}: {error}')
         if videos or audios:

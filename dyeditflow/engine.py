@@ -145,8 +145,8 @@ class Renderer:
             for i, clip in enumerate(project.clips):
                 if self.cancelled.is_set():
                     raise Cancelled()
-                key = self.cache.key(clip,width,height,project.fps,FFMPEG+str((bar_top,bar_bottom))) if preview and self.cache else None
-                if key and self.cache.restore(key,work/f'{i}.mp4'):
+                key = self.cache.key(clip,width,height,project.fps,FFMPEG+str((bar_top,bar_bottom))+"pcm-mov-v1") if preview and self.cache else None
+                if key and self.cache.restore(key,work/f'{i}.mov'):
                     progress((i+1)/(len(project.clips)+1))
                     continue
                 metadata = inspect_media(clip.path)
@@ -165,14 +165,16 @@ class Renderer:
                 if clip.fade:
                     vf += f',fade=t=in:d={clip.fade},fade=t=out:st={clip.duration-clip.fade}:d={clip.fade}'
                     af += f',afade=t=in:d={clip.fade},afade=t=out:st={clip.duration-clip.fade}:d={clip.fade}'
-                args += ['-map', '0:v:0', '-map', '0:a:0' if metadata['audio'] else '1:a:0', '-vf', vf, '-af', af, '-t', str(clip.duration), '-c:v', 'libx264', '-preset', 'ultrafast' if preview else 'veryfast', '-crf', '25' if preview else '20', '-c:a', 'aac', '-ar', '48000', '-ac', '2', str(work / f'{i}.mp4')]
+                # PCM audio and a precise MOV timebase avoid AAC encoder padding
+                # lengthening each tiny animation frame before concatenation.
+                args += ['-map', '0:v:0', '-map', '0:a:0' if metadata['audio'] else '1:a:0', '-vf', vf, '-af', af, '-t', str(clip.duration), '-c:v', 'libx264', '-preset', 'ultrafast' if preview else 'veryfast', '-crf', '25' if preview else '20', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2', '-video_track_timescale', '90000', str(work / f'{i}.mov')]
                 self.execute(args, clip.duration, lambda p, n=i: progress((n+p)/(len(project.clips)+1)))
                 if key:
                     try:
-                        self.cache.store(key,work/f'{i}.mp4')
+                        self.cache.store(key,work/f'{i}.mov')
                     except OSError:
                         pass  # Cache is optional; an otherwise valid render remains usable.
-            (work / 'list.txt').write_text(''.join(f"file '{i}.mp4'\n" for i in range(len(project.clips))), encoding='utf-8')
+            (work / 'list.txt').write_text(''.join(f"file '{i}.mov'\n" for i in range(len(project.clips))), encoding='utf-8')
             if project.clips:
                 args = ['-f', 'concat', '-safe', '0', '-i', str(work / 'list.txt')]
             else:

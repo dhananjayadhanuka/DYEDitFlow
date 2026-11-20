@@ -4,6 +4,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QRectF, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QWidget
+from .engine import is_image
 
 
 class Timeline(QWidget):
@@ -15,6 +16,7 @@ class Timeline(QWidget):
     files_dropped = Signal(list, float)
     range_changed = Signal(float, float)
     range_finished = Signal()
+    image_resized = Signal(int, float)
     margin = 100
     ruler = 28
     lane = 42
@@ -25,6 +27,7 @@ class Timeline(QWidget):
         self.pixels_per_second = 50
         self.position = 0
         self.selection = ('video', -1)
+        self.resizing = None
         self.drag = None
         self.scrubbing = False
         self.last_scrub = None
@@ -47,6 +50,8 @@ class Timeline(QWidget):
 
     def resize_content(self):
         duration = self.project.duration if self.project else 0
+        if self.resizing:
+            duration = max(duration, self.project.video_duration + self.resizing[3] - self.resizing[2])
         self.setFixedSize(min(16_000_000, max(700, math.ceil(duration*self.pixels_per_second)+self.margin+60)), self.ruler+self.lane*(1+max(1,len(self.project.audio_clips))+len(self.project.text_clips) if self.project else 2)+8)
         self.update()
 
@@ -78,8 +83,9 @@ class Timeline(QWidget):
             return
         at = 0
         for i, clip in enumerate(self.project.clips):
-            yield 'video', i, QRectF(self.margin+at*self.pixels_per_second, self.ruler+3, max(2, clip.duration*self.pixels_per_second-2), self.lane-6)
-            at += clip.duration
+            duration = self.resizing[3] if self.resizing and self.resizing[0]==i else clip.duration
+            yield 'video', i, QRectF(self.margin+at*self.pixels_per_second, self.ruler+3, max(2, duration*self.pixels_per_second-2), self.lane-6)
+            at += duration
         for i, clip in enumerate(self.project.audio_clips):
             yield 'audio', i, QRectF(self.margin+clip.at*self.pixels_per_second, self.ruler+(i+1)*self.lane+3, max(2, clip.duration*self.pixels_per_second-2), self.lane-6)
         for i, clip in enumerate(self.project.text_clips):
@@ -99,7 +105,7 @@ class Timeline(QWidget):
             painter.drawText(8,self.ruler+self.lane+25,'AUDIO')
         for i in range(len(self.project.text_clips)):
             painter.drawText(8,self.ruler+(1+max(1,len(self.project.audio_clips))+i)*self.lane+25,f'TEXT {i+1}')
-        step = next((s for s in (.1,.2,.5,1,2,5,10,30,60,120,300,600,1800,3600) if s*self.pixels_per_second >= 65), 3600)
+        step = next((s for s in (1/self.project.fps,.05,.1,.2,.5,1,2,5,10,30,60,120,300,600,1800,3600) if s*self.pixels_per_second >= 65), 3600)
         first = max(0, math.floor(self.seconds(event.rect().left())/step))
         last = math.ceil(self.seconds(event.rect().right())/step)
         for tick in range(first,last+1):
@@ -123,6 +129,14 @@ class Timeline(QWidget):
             label=clip.text if kind=='text' else ('[M] ' if clip.muted else '')+Path(clip.path).name
             painter.drawText(rect.adjusted(6,0,-4,0),Qt.AlignmentFlag.AlignVCenter,label)
             painter.restore()
+            if kind=='video' and is_image(clip.path):
+                painter.setPen(QPen(QColor('#f5d48e'),2))
+                edge=int(rect.right()-3)
+                painter.drawLine(edge,int(rect.top()+8),edge,int(rect.bottom()-8))
+        if self.resizing:
+            index,_,_,duration=self.resizing
+            painter.setPen(QColor('#f5d48e'))
+            painter.drawText(event.rect().left()+self.margin,18,f'{round(duration*self.project.fps)} frames / {duration:.3f}s')
         x = int(self.margin+self.position*self.pixels_per_second)
         if self.selection_range:
             start,end=self.selection_range
@@ -162,6 +176,14 @@ class Timeline(QWidget):
             self.range_anchor=min(upper,max(lower,self.seconds(point.x())))
             self.drag_range(point.x())
             return
+        edge=self.image_edge(point)
+        if edge is not None:
+            clip=self.project.clips[edge]
+            self.selection=('video',edge)
+            self.selected.emit('video',edge)
+            self.resizing=(edge,point.x(),clip.duration,clip.duration)
+            self.setCursor(Qt.CursorShape.SizeHorCursor)
+            return
         if abs(point.x()-(self.margin+self.position*self.pixels_per_second))<=7:
             self.scrubbing=True
             self.last_scrub=None
@@ -186,16 +208,55 @@ class Timeline(QWidget):
             self.last_scrub=value
             self.seeked.emit(value)
 
+    def image_edge(self, point):
+        if not self.project or self.select_range:
+            return None
+        for kind,index,rect in self.rectangles():
+            if kind=='video' and is_image(self.project.clips[index].path) and rect.top()<=point.y()<=rect.bottom() and abs(point.x()-rect.right())<=5:
+                return index
+        return None
+
+    def resize_image_to(self, x):
+        index,origin,original,_=self.resizing
+        clip=self.project.clips[index]
+        frames=max(1, min(math.floor((86400-clip.start)*self.project.fps), round((original+(x-origin)/self.pixels_per_second)*self.project.fps)))
+        duration=frames/self.project.fps
+        self.resizing=(index,origin,original,duration)
+        self.setToolTip(f'{frames} frames / {duration:.3f} s — release to apply; Esc to cancel')
+        self.resize_content()
+
+    def keyPressEvent(self, event):
+        if event.key()==Qt.Key.Key_Escape and self.resizing:
+            self.resizing=None
+            self.resize_content()
+            self.unsetCursor()
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
     def mouseMoveEvent(self, event):
-        if self.range_anchor is not None:
+        if self.resizing:
+            self.resize_image_to(event.position().x())
+        elif self.range_anchor is not None:
             self.drag_range(event.position().x())
         elif self.scrubbing and self.project:
             self.scrub_to(event.position().x())
         else:
-            near=abs(event.position().x()-(self.margin+self.position*self.pixels_per_second))<=7
+            near=self.image_edge(event.position()) is not None or abs(event.position().x()-(self.margin+self.position*self.pixels_per_second))<=7
             self.setCursor(Qt.CursorShape.SizeHorCursor if near else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, event):
+        if event.button()!=Qt.MouseButton.LeftButton:
+            return
+        if self.resizing:
+            self.resize_image_to(event.position().x())
+            index,_,original,duration=self.resizing
+            self.resizing=None
+            self.resize_content()
+            self.unsetCursor()
+            if abs(duration-original)>1e-8:
+                self.image_resized.emit(index,duration)
+            return
         if self.range_anchor is not None:
             self.drag_range(event.position().x())
             self.range_anchor=None

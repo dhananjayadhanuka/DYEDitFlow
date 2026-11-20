@@ -23,3 +23,10 @@ App update කළාම වසා නැවත shortcut එකෙන් වි�
 **Import images** ඔබලා PNG/JPG/JPEG/BMP/still WebP පින්තූර තෝරන්න. එකක් මුලින් තත්පර 5 බැගින් timeline එකට එනවා. පින්තූරය තෝරා **Trim start = 0**, **Trim end = අවශ්‍ය තත්පර ගණන**, ඉන්පසු **Apply** කරන්න. Clip split කර ඇත්නම් එහි කාලය Trim end සහ Trim start අතර වෙනසයි. Timeline එකෙන් අනුපිළිවෙළ වෙනස් කරන්න; අවශ්‍ය නම් video clips අතරටත් පින්තූර දාන්න.
 
 **Import audio** වලින් music එකතු කරලා image sequence එක ඉවර වෙන තැනට audio trim කරන්න. **Render preview** වලින් බලලා **Save project** සහ **Export video (MP4)** භාවිත කරන්න. Images තිබෙන මුල් files මකන්න එපා. මේක still images එකින් එක පෙන්වන video එකක්; චරිත චලනය කරන animation එකක් නොවේ.
+
+
+### Mouse එකෙන් photo එකේ කාලය වෙනස් කරන්න
+
+**Import images** පසුව **Frames per image** සඳහා `1` දුන්නොත් එක් photo එකකට එක frame එකයි. Animation එකට අවශ්‍ය FPS මුලින් තෝරන්න. Photos අවශ්‍ය අනුපිළිවෙළට තබන්න.
+
+**Select area** අක්‍රිය කර **Timeline zoom** වැඩි කරන්න. Photo clip එකේ **දකුණු අග gold handle එක mouse එකෙන් ඇදලා** කෙටි/දිග කරන්න. Release කළාම වෙනස යෙදෙනවා; **Esc** වලින් drag එක අවලංගු කරන්න, **Undo** වලින් කළ වෙනස ආපසු ගන්න. අවම කාලය එක frame එකයි. Drag කරන අතර frames ගණන සහ seconds පෙන්වනවා. Photo එකේ මැදින් ඇද්දොත් අනුපිළිවෙළ වෙනස් වෙනවා. Music/text තමන්ගේ timeline තැනම රැඳෙන නිසා photo කාලයන් සකසා අවසන් වූ පසු ඒවා ගළපන්න.
