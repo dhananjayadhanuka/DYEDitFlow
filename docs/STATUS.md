@@ -169,3 +169,10 @@ Validation: full suite **56 passed in 125.074 seconds** with the PCM intermediat
 Owner screenshot showed the media list scrolled with Import audio below the viewport, leading to accidental Separate source audio clicks. Moved video/image/audio import buttons into a fixed panel above the scrollable media lists. Audio action is explicitly labeled Import audio / music and accented, and remains covered by job-disable and translation handling. Existing separate-source-audio tool remains distinct inside media controls. No media/renderer behavior changed.
 
 Validation: image/UI regression suite 8 passed in 10.181 seconds, including visible-region and actual button/dialog routing checks at both scroll extremes; editing suite 21 passed in 1.475 seconds. No owner project or running app was closed or changed.
+
+
+## Light-mode button palette — 2026-11-21
+
+Owner requested colored Light-mode buttons. Added pale-blue regular buttons with dark-blue text and border, blue hover/pressed shades, dark-teal accent actions with white text, explicit keyboard focus borders and muted disabled backgrounds/text. Inputs remain white. Dark mode retains its base/accent palette with explicit interaction states. Light-mode section headings use the darker teal accent for contrast.
+
+Validation: editing/UI suite 21 passed in 2.071 seconds; git diff whitespace check clean. Offscreen rendering inspected for palette/layout; offscreen text rendered as missing glyphs in this environment, so that artifact is not evidence of native font appearance. No fonts, media engine or user files changed. Generated preview stays in ignored .cache.

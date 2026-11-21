@@ -513,10 +513,19 @@ class Window(QMainWindow):
     def set_theme(self):
         dark=self.theme.currentIndex()==0
         bg,fg,panel,edge=('#121821','#e8edf6','#202c3d','#364860') if dark else ('#f2f5f9','#203047','#ffffff','#c6d0df')
+        button_bg,button_fg,button_edge,hover,pressed=(panel,fg,edge,'#293d52','#334d65') if dark else ('#dbeafe','#1e40af','#a9c5f7','#bfdbfe','#93c5fd')
+        accent,accent_fg,accent_hover=('#34c5b2','#09231e','#54d6c5') if dark else ('#0f766e','#ffffff','#115e59')
+        disabled_bg,disabled_fg=('#1b2533','#8390a3') if dark else ('#e8edf4','#64748b')
         self.setStyleSheet(f'''QWidget {{ background:{bg}; color:{fg}; font-size:13px; }}
 QPushButton,QComboBox,QDoubleSpinBox,QSpinBox,QLineEdit {{ background:{panel}; padding:6px; border:1px solid {edge}; border-radius:5px; }}
-QPushButton:hover {{ border-color:#35c6b6; }} QPushButton:disabled {{ color:#8390a3; }}
-QPushButton#accentAction {{ background:#34c5b2; color:#09231e; font-weight:bold; border:0; }}
+QPushButton {{ background:{button_bg}; color:{button_fg}; border-color:{button_edge}; }}
+QPushButton:hover {{ background:{hover}; border-color:#35c6b6; }}
+QPushButton:pressed {{ background:{pressed}; }}
+QPushButton:focus {{ border:2px solid {accent}; padding:5px; }}
+QPushButton#accentAction {{ background:{accent}; color:{accent_fg}; font-weight:bold; border:1px solid {accent}; }}
+QPushButton#accentAction:hover {{ background:{accent_hover}; }}
+QPushButton#accentAction:pressed {{ background:{accent_hover}; border:2px solid {button_fg}; padding:5px; }}
+QPushButton:disabled,QPushButton#accentAction:disabled {{ background:{disabled_bg}; color:{disabled_fg}; border:1px solid {edge}; }}
 QListWidget,QPlainTextEdit {{ background:{panel}; border:1px solid {edge}; border-radius:5px; }}
 QListWidget::item {{ padding:9px; }} QListWidget::item:selected {{ background:#27658a; color:white; }}
 QGroupBox {{ border:1px solid {edge}; border-radius:7px; margin-top:14px; padding:12px 8px 6px; }}
@@ -524,7 +533,7 @@ QGroupBox::title {{ subcontrol-origin:margin; left:12px; padding:0 4px; font-wei
 QTabWidget::pane {{ border:1px solid {edge}; }} QTabBar::tab {{ padding:10px 16px; background:{panel}; }}
 QTabBar::tab:selected {{ border-bottom:3px solid #34c5b2; }} QSplitter::handle {{ background:{edge}; }}
 QScrollArea {{ border:0; }} QProgressBar {{ border:1px solid {edge}; border-radius:4px; text-align:center; }}
-QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:#34c5b2; font-weight:bold; }}''')
+QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:{accent}; font-weight:bold; }}''')
 
     def checkpoint(self):
         self.undo_stack.append(deepcopy(self.project))
