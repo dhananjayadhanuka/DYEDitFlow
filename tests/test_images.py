@@ -68,6 +68,7 @@ class ImageTests(unittest.TestCase):
     def test_import_adjust_duration_static_seek_undo_and_corrupt_image(self):
         with patch('dyeditflow.ui.QTimer.singleShot'):
             window = Window()
+        window.recovery=self.root/"test-recovery.dyeproj"
         try:
             with patch.object(window,'error') as error:
                 window.add_files([str(self.red),str(self.blue)])
@@ -137,6 +138,7 @@ class ImageTests(unittest.TestCase):
     def test_resize_commits_once_undo_save_and_single_frame_export(self):
         with patch('dyeditflow.ui.QTimer.singleShot'):
             window=Window()
+        window.recovery=self.root/"test-recovery.dyeproj"
         try:
             window.add_files([str(self.red),str(self.blue)])
             window.resize_image(0,1/30)
@@ -163,6 +165,7 @@ class ImageTests(unittest.TestCase):
     def test_import_images_chooses_one_frame_and_cancel_does_not_import(self):
         with patch('dyeditflow.ui.QTimer.singleShot'):
             window=Window()
+        window.recovery=self.root/"test-recovery.dyeproj"
         try:
             with patch('dyeditflow.ui.QFileDialog.getOpenFileNames',return_value=([str(self.red),str(self.blue)],'')), patch('dyeditflow.ui.QInputDialog.getInt',return_value=(1,False)):
                 window.import_images()
@@ -177,6 +180,7 @@ class ImageTests(unittest.TestCase):
     def test_audio_import_stays_visible_outside_scrolling_media(self):
         with patch('dyeditflow.ui.QTimer.singleShot'):
             window=Window()
+        window.recovery=self.root/"test-recovery.dyeproj"
         try:
             window.resize(1150,760)
             window.show()
@@ -192,6 +196,43 @@ class ImageTests(unittest.TestCase):
                     QTest.mouseClick(window.audio_import,Qt.MouseButton.LeftButton)
                     dialog.assert_called_once()
                     self.assertIn('audio',dialog.call_args.args[1].lower())
+        finally:
+            window.dirty=False
+            window.close()
+
+    def test_enlarge_preview_gains_height_and_restores_editing_without_mutation(self):
+        with patch('dyeditflow.ui.QTimer.singleShot'):
+            window=Window()
+        window.recovery=self.root/"test-recovery.dyeproj"
+        try:
+            window.resize(1366,760)
+            window.show()
+            window.add_files([str(self.red)])
+            window.seek_timeline(1)
+            self.app.processEvents()
+            original_project=window.project
+            original_duration=window.project.duration
+            before=window.blank_preview.height()
+            window.enlarge_preview.click()
+            self.app.processEvents()
+            self.assertTrue(window.preview_expanded)
+            self.assertGreater(window.blank_preview.height(),before*1.4)
+            self.assertFalse(window.timeline_panel.isVisible())
+            self.assertFalse(window.media_panel.isVisible())
+            self.assertTrue(window.enlarge_preview.isVisible())
+            pixmap=window.blank_preview.pixmap()
+            self.assertAlmostEqual(pixmap.width()/pixmap.height(),4/3,delta=.02)
+            window.restore_preview_action.trigger()
+            self.app.processEvents()
+            self.assertFalse(window.preview_expanded)
+            self.assertTrue(window.timeline_panel.isVisible())
+            self.assertTrue(window.media_panel.isVisible())
+            self.assertIs(window.project,original_project)
+            self.assertEqual(window.project.duration,original_duration)
+            old=window.video.height()
+            window.workspace_split.setSizes([600,230])
+            self.app.processEvents()
+            self.assertGreaterEqual(window.video.height(),old)
         finally:
             window.dirty=False
             window.close()

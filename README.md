@@ -14,6 +14,12 @@ On this computer, dependencies are now installed. Close/reopen the app using `ru
 
 The app starts in **English** on every launch. Select **Sinhala** from the language control when needed.
 
+## Larger preview for reels and landscape video
+
+Click **Enlarge** above the viewer (or press **F11**) to give the preview the editing workspace: side panels and timeline temporarily hide, while playback/seek controls remain available. Click **Restore layout**, press F11 again, or press Escape to return. This enlarges only the monitor; output resolution, aspect ratio, source media and project edits do not change. Portrait video uses the available height without cropping. Still-image monitoring refits from its original image when the viewer changes size.
+
+In normal editing mode, drag the divider immediately above the clip toolbar up/down to share height between the preview and timeline. The normal layout is restored after enlarged preview. Save your work and reopen the app after updating to see these controls.
+
 ## Make a video from images
 
 Use **Import images** above the Video list, or drop still images onto the timeline. PNG, JPG/JPEG, BMP and still WebP are supported. The import dialog asks for **Frames per image** at the current project FPS: use **1** for frame-by-frame animation, or leave the initial 5-second equivalent. File drops still default to five seconds. Clips follow the order supplied by the file picker. Reorder them in the timeline to set the desired sequence. Select an image clip, set **Trim start = 0** and **Trim end** to the number of seconds it should remain visible, then **Apply**. After splitting, duration is Trim end minus Trim start; source times do not select different frames of a still image. The maximum end is 86400 seconds.

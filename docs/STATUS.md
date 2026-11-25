@@ -185,3 +185,12 @@ Exposed video soundtrack selection in Import audio / music: the default filter n
 Added a real generated-video regression exercising dialog filter, audio-only lane import, timing/volume edit, split, save/reopen, separate WAV and mixed MP4 sound decoding, silent-video rejection and unchanged source bytes.
 
 Validation: render/audio suite 14 passed in 30.122 seconds; image/import UI suite 8 passed in 10.971 seconds. The new fixture initially used FFmpeg-invalid shorthand decimal arguments in the test decoder; corrected the test to explicit 0.25/0.15 and reran the render suite successfully. Diff whitespace check clean. No installer/clean-machine claim.
+
+
+## Larger preview workspace — 2026-11-25
+
+Added Enlarge/Restore layout control with F11 toggle and Escape restoration. Enlarged mode temporarily hides media/inspector/timeline while retaining viewer/playback; original splitter sizes restore without a project edit. Added a draggable vertical workspace divider between editor and timeline-controls panel. Native video uses explicit KeepAspectRatio; still monitoring now refits the original image on viewer resize rather than scaling an already-reduced pixmap. No export/renderer changes.
+
+Regression verifies >40% viewer height gain at 1366x760, visible restore control, original-aspect still fitting, restored editing panels, adjustable divider and unchanged project/timing. Updated toolbar-order assertions to refer to the new timeline panel. Image tests now isolate recovery paths in their temporary directory; a pre-existing host recovery file initially caused close-time permission errors, and no host recovery was modified.
+
+Validation: image/preview suite 9 passed in 14.376 seconds; editing suite 21 passed in 3.489 seconds. Diff whitespace check clean. Tests use offscreen Qt layout/interaction, not a claim of audible/native visual playback QA.

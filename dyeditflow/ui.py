@@ -40,6 +40,25 @@ class PreviewVideo(QVideoWidget):
             super().mousePressEvent(event)
 
 
+class ImagePreview(QLabel):
+    def setPixmap(self, pixmap):
+        self.original_pixmap=pixmap
+        self.fit_image()
+
+    def fit_image(self):
+        original=getattr(self,'original_pixmap',QPixmap())
+        if not original.isNull():
+            super().setPixmap(original.scaled(self.size(),Qt.AspectRatioMode.KeepAspectRatio,Qt.TransformationMode.SmoothTransformation))
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        self.fit_image()
+
+    def clear(self):
+        self.original_pixmap=QPixmap()
+        super().clear()
+
+
 class RenderJob(QThread):
     progress = Signal(float)
     completed = Signal(str)
@@ -152,6 +171,7 @@ class Window(QMainWindow):
         top.addWidget(self.theme)
         self.notice = QLabel('මුල් prototype එක • Video clips අනුපිළිවෙළට trim කර, preview සහ export කරන්න.')
         layout.addWidget(self.notice)
+        self.preview_expanded=False
         split = QSplitter()
         layout.addWidget(split, 1)
         media = QWidget()
@@ -210,6 +230,7 @@ class Window(QMainWindow):
         media_layout.setContentsMargins(0,0,0,0)
         media_layout.addWidget(self.import_panel)
         media_layout.addWidget(media_scroll,1)
+        self.media_panel=media_panel
         split.addWidget(media_panel)
         center = QWidget()
         center_layout = QVBoxLayout(center)
@@ -234,13 +255,19 @@ class Window(QMainWindow):
         design_button.setObjectName('accentAction')
         design_button.clicked.connect(self.show_design)
         preview_tools.addWidget(design_button)
+        self.enlarge_preview=QPushButton('Enlarge')
+        self.enlarge_preview.setCheckable(True)
+        self.enlarge_preview.setToolTip('Enlarge preview / restore editing layout (F11). Drag the divider above the timeline to resize it.')
+        self.enlarge_preview.toggled.connect(self.set_preview_expanded)
+        preview_tools.addWidget(self.enlarge_preview)
         center_layout.addWidget(self.preview_tools)
         self.video = PreviewVideo()
         self.video.clicked.connect(self.play)
         self.video.setMinimumSize(320, 180)
+        self.video.setAspectRatioMode(Qt.AspectRatioMode.KeepAspectRatio)
         self.player.setVideoOutput(self.video)
         center_layout.addWidget(self.video, 1)
-        self.blank_preview = QLabel('')
+        self.blank_preview = ImagePreview('')
         self.blank_preview.setStyleSheet('background: black;')
         self.blank_preview.setMinimumSize(320,180)
         self.blank_preview.hide()
@@ -438,6 +465,33 @@ class Window(QMainWindow):
         self.range_tools_scroll.setFixedHeight(58)
         # Keep area selection above the timeline, reachable on 1366x768 screens.
         layout.insertWidget(layout.indexOf(self.timeline_scroll),self.range_tools_scroll)
+        # Split the workspace vertically so the viewer can borrow timeline height.
+        timeline_panel=QWidget()
+        timeline_layout=QVBoxLayout(timeline_panel)
+        timeline_layout.setContentsMargins(0,0,0,0)
+        for widget in (self.clip_tools_scroll,self.range_tools_scroll,self.timeline_scroll):
+            layout.removeWidget(widget)
+            timeline_layout.addWidget(widget,1 if widget is self.timeline_scroll else 0)
+        layout.removeWidget(split)
+        self.workspace_split=QSplitter(Qt.Orientation.Vertical)
+        self.workspace_split.setChildrenCollapsible(False)
+        self.workspace_split.setHandleWidth(8)
+        self.workspace_split.addWidget(split)
+        self.workspace_split.addWidget(timeline_panel)
+        self.workspace_split.setStretchFactor(0,1)
+        self.workspace_split.setStretchFactor(1,0)
+        self.workspace_split.setSizes([430,230])
+        self.timeline_panel=timeline_panel
+        layout.insertWidget(2,self.workspace_split,1)
+        toggle_preview=QAction(self)
+        toggle_preview.setShortcut('F11')
+        toggle_preview.triggered.connect(lambda:self.enlarge_preview.setChecked(not self.preview_expanded))
+        self.addAction(toggle_preview)
+        self.restore_preview_action=QAction(self)
+        self.restore_preview_action.setShortcut('Esc')
+        self.restore_preview_action.setEnabled(False)
+        self.restore_preview_action.triggered.connect(lambda:self.enlarge_preview.setChecked(False))
+        self.addAction(self.restore_preview_action)
         bottom = QHBoxLayout()
         self.progress = QProgressBar()
         bottom.addWidget(self.progress)
@@ -506,10 +560,30 @@ class Window(QMainWindow):
         self.theme.setItemText(1,self.t('Light','ආලෝක'))
         self.title.setPlaceholderText(self.t('Sinhala or English title','සිංහල හෝ English මාතෘකාව'))
         self.update_preview_label()
+        self.update_enlarge_label()
         self.statusBar().clearMessage()
         self.range_values_changed()
         self.update_clip_tools()
         self.notice.setText(self.t('Choose a clip to edit • Frames & text for captions and colored bars • Preview before export','Clip එකක් තෝරන්න • පාට bars සහ captions සඳහා Frames & text • Export කිරීමට පෙර Preview බලන්න'))
+
+    def set_preview_expanded(self, expanded):
+        if expanded==self.preview_expanded:
+            return
+        if expanded:
+            self.saved_editor_sizes=self.editor.sizes()
+            self.saved_workspace_sizes=self.workspace_split.sizes()
+        self.preview_expanded=expanded
+        self.media_panel.setVisible(not expanded)
+        self.inspector_tabs.setVisible(not expanded)
+        self.timeline_panel.setVisible(not expanded)
+        self.restore_preview_action.setEnabled(expanded)
+        self.update_enlarge_label()
+        if not expanded:
+            self.editor.setSizes(self.saved_editor_sizes)
+            self.workspace_split.setSizes(self.saved_workspace_sizes)
+
+    def update_enlarge_label(self):
+        self.enlarge_preview.setText(self.t('Restore layout','මුල් සැලැස්ම') if self.preview_expanded else self.t('Enlarge','ලොකු කරන්න'))
 
     def set_theme(self):
         dark=self.theme.currentIndex()==0
@@ -717,7 +791,7 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:{ac
             reader.setAutoTransform(True)
             pixmap=QPixmap.fromImage(reader.read())
             self.blank_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.blank_preview.setPixmap(pixmap.scaled(self.blank_preview.size(), Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            self.blank_preview.setPixmap(pixmap)
             self.video.hide()
             self.blank_preview.show()
             self.preview_mode='image'

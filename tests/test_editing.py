@@ -310,7 +310,7 @@ class EditingTests(unittest.TestCase):
     def test_range_drag_handles_default_english_and_export_wiring(self):
         window=self.window()
         self.assertLessEqual(window.minimumSizeHint().height(),680)
-        layout=window.centralWidget().layout()
+        layout=window.timeline_panel.layout()
         self.assertLess(layout.indexOf(window.range_tools_scroll),layout.indexOf(window.timeline_scroll))
         self.assertEqual(window.language,'en')
         self.assertEqual(window.lang.currentText(),'English')
@@ -450,7 +450,7 @@ class EditingTests(unittest.TestCase):
         window=self.window()
         window.project=Project([Clip(str(self.source),0,10)],audio_clips=[AudioClip(str(self.source),0,4,at=1)],text_clips=[TextClip('caption',0,3)])
         window.refresh()
-        layout=window.centralWidget().layout()
+        layout=window.timeline_panel.layout()
         self.assertLess(layout.indexOf(window.clip_tools_scroll),layout.indexOf(window.timeline_scroll))
         self.assertLessEqual(window.minimumSizeHint().width(),1366)
         window.timeline_select('audio',0)
