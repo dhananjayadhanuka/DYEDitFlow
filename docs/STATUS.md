@@ -176,3 +176,12 @@ Validation: image/UI regression suite 8 passed in 10.181 seconds, including visi
 Owner requested colored Light-mode buttons. Added pale-blue regular buttons with dark-blue text and border, blue hover/pressed shades, dark-teal accent actions with white text, explicit keyboard focus borders and muted disabled backgrounds/text. Inputs remain white. Dark mode retains its base/accent palette with explicit interaction states. Light-mode section headings use the darker teal accent for contrast.
 
 Validation: editing/UI suite 21 passed in 2.071 seconds; git diff whitespace check clean. Offscreen rendering inspected for palette/layout; offscreen text rendered as missing glyphs in this environment, so that artifact is not evidence of native font appearance. No fonts, media engine or user files changed. Generated preview stays in ignored .cache.
+
+
+## Import another video's soundtrack — 2026-11-25
+
+Exposed video soundtrack selection in Import audio / music: the default filter now includes audio plus MP4/MOV/MKV/AVI/WebM, with separate audio/video filters and an explanatory tooltip. This uses the existing audio-only import path; no picture clip is inserted, no existing clip is muted, and source video remains referenced unchanged. Independent audio tools trim/split/move/volume/mute and WAV/main-MP4 exports remain available. Silent video is rejected. Updated README and Sinhala guide to distinguish this from separating an already-imported video soundtrack. No codec or renderer implementation changed.
+
+Added a real generated-video regression exercising dialog filter, audio-only lane import, timing/volume edit, split, save/reopen, separate WAV and mixed MP4 sound decoding, silent-video rejection and unchanged source bytes.
+
+Validation: render/audio suite 14 passed in 30.122 seconds; image/import UI suite 8 passed in 10.971 seconds. The new fixture initially used FFmpeg-invalid shorthand decimal arguments in the test decoder; corrected the test to explicit 0.25/0.15 and reran the render suite successfully. Diff whitespace check clean. No installer/clean-machine claim.

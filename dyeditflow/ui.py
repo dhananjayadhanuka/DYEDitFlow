@@ -172,6 +172,7 @@ class Window(QMainWindow):
         left.addWidget(self.clips)
         self.audio_import = QPushButton('Import audio / music')
         self.audio_import.clicked.connect(self.import_audio)
+        self.audio_import.setToolTip('Import music/audio, or choose a video file to use only its soundtrack as an independent audio clip.')
         self.audio_import.setObjectName('accentAction')
         self.buttons.append((self.audio_import,'Audio / Music එකතු කරන්න','Import audio / music'))
         left.addWidget(QLabel('Audio / Music — video එක සමඟ මිශ්‍ර වේ'))
@@ -917,7 +918,7 @@ QProgressBar::chunk {{ background:#34c5b2; }} QLabel#sectionHeading {{ color:{ac
     def import_audio(self):
         if self.job:
             return
-        paths, _ = QFileDialog.getOpenFileNames(self, 'Import existing audio / music', '', 'Audio (*.mp3 *.wav *.aac *.m4a *.flac *.ogg *.wma);;All files (*)')
+        paths, _ = QFileDialog.getOpenFileNames(self, self.t('Import audio / music or sound from video', 'Audio / Music හෝ Video එකක හඬ එකතු කරන්න'), '', 'Audio or video sound (*.mp3 *.wav *.aac *.m4a *.flac *.ogg *.wma *.mp4 *.mov *.mkv *.avi *.webm);;Audio (*.mp3 *.wav *.aac *.m4a *.flac *.ogg *.wma);;Video soundtrack (*.mp4 *.mov *.mkv *.avi *.webm);;All files (*)')
         self.add_files(paths, 'audio')
 
     def add_files(self, paths, kind=None, at=0, image_frames=None):

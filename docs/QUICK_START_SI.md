@@ -30,3 +30,8 @@ App update කළාම වසා නැවත shortcut එකෙන් වි�
 **Import images** පසුව **Frames per image** සඳහා `1` දුන්නොත් එක් photo එකකට එක frame එකයි. Animation එකට අවශ්‍ය FPS මුලින් තෝරන්න. Photos අවශ්‍ය අනුපිළිවෙළට තබන්න.
 
 **Select area** අක්‍රිය කර **Timeline zoom** වැඩි කරන්න. Photo clip එකේ **දකුණු අග gold handle එක mouse එකෙන් ඇදලා** කෙටි/දිග කරන්න. Release කළාම වෙනස යෙදෙනවා; **Esc** වලින් drag එක අවලංගු කරන්න, **Undo** වලින් කළ වෙනස ආපසු ගන්න. අවම කාලය එක frame එකයි. Drag කරන අතර frames ගණන සහ seconds පෙන්වනවා. Photo එකේ මැදින් ඇද්දොත් අනුපිළිවෙළ වෙනස් වෙනවා. Music/text තමන්ගේ timeline තැනම රැඳෙන නිසා photo කාලයන් සකසා අවසන් වූ පසු ඒවා ගළපන්න.
+
+
+### වෙන video එකක sound එක පමණක් ගන්න
+
+**Import audio / music** ඔබලා MP4/MOV/MKV/AVI/WebM video එක තෝරන්න. එහි රූප timeline එකට නොදා, sound එක විතරක් audio lane එකට එනවා. Audio clip එක තෝරා trim/split/move/volume වෙනස් කරන්න පුළුවන්. Main **Export video** එකට ඒ හඬත් එකතු වෙනවා. වෙනම audio file එකක් අවශ්‍ය නම් **Export selected audio (WAV)** භාවිත කරන්න. මුල් video එක මකන්න එපා; import කරද්දී project එක එම file එක reference කරනවා. හඬ නැති video එකකින් audio ගන්න බැහැ.

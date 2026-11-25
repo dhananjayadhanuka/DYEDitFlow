@@ -149,6 +149,47 @@ class RenderTests(unittest.TestCase):
             window.dirty = False
             window.close()
 
+    def test_import_video_sound_as_independent_audio_and_export(self):
+        from dyeditflow.ui import Window
+        original=self.red.read_bytes()
+        with patch('dyeditflow.ui.QTimer.singleShot'):
+            window=Window()
+        window.recovery=self.root/'recovery.dyeproj'
+        try:
+            window.add_files([str(self.blue)])
+            with patch('dyeditflow.ui.QFileDialog.getOpenFileNames',return_value=([str(self.red)],'')) as dialog:
+                window.import_audio()
+                self.assertIn('*.mp4',dialog.call_args.args[3])
+            self.assertEqual(len(window.project.clips),1)
+            self.assertEqual(len(window.project.audio_clips),1)
+            self.assertEqual(window.project.audio_clips[0].path,str(self.red))
+            self.assertEqual(window.active_kind,'audio')
+            window.start.setValue(.1)
+            window.end.setValue(.5)
+            window.at.setValue(.2)
+            window.volume.setValue(.4)
+            window.apply()
+            window.project.split('audio',0,.4)
+            saved=self.root/'soundtrack.dyeproj'
+            window.project.save(saved)
+            project=Project.load(saved)
+            self.assertEqual(len(project.audio_clips),2)
+            wav=self.root/'soundtrack.wav'
+            Renderer().render_audio(project.audio_clips[0],wav)
+            self.assertAlmostEqual(inspect_media(wav)['duration'],.2,delta=.03)
+            output=self.root/'mixed-sound.mp4'
+            Renderer().render(project,output)
+            samples=array.array('h',self.ffmpeg('-ss','0.25','-i',str(output),'-t','0.15','-vn','-f','s16le','pipe:1'))
+            self.assertGreater(max(abs(v) for v in samples),100)
+            with patch.object(window,'error') as error:
+                window.add_files([str(self.blue)],'audio')
+                error.assert_called_once()
+            self.assertEqual(len(window.project.audio_clips),2)
+            self.assertEqual(self.red.read_bytes(),original)
+        finally:
+            window.dirty=False
+            window.close()
+
     def test_preview_cache_reuses_segments_but_export_uses_sources(self):
         from dyeditflow.cache import PreviewCache
         cache = PreviewCache(self.root/'cache')
