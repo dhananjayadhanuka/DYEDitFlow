@@ -4,6 +4,8 @@ Previously named DYEDitFlow. The app's visible name is now TND Edit. Existing `.
 
 Offline Windows video editor under development. This is **not v1.0** and not an installer release.
 
+Continuation guide: [PROJECT_HANDOVER.md](PROJECT_HANDOVER.md) consolidates requirements, architecture, project schema, known issues, validation and next steps for a new session.
+
 ## Run
 
 For everyday use on this configured computer, open the **TND Edit** desktop shortcut or `run.bat`. See [Sinhala quick start](docs/QUICK_START_SI.md). The shortcut depends on this folder and its .venv remaining in place; it is not a standalone installation.
@@ -114,7 +116,7 @@ There is no installer yet. Windows 10/11 clean-machine compatibility, performanc
 
 ## Tests
 
-Latest executed validation (2026-11-20): **56 passed** in the full unittest run (125.074 seconds), then **7 image/animation tests passed** after the final import-frame prompt addition (17.726 seconds). Checks cover mouse resize/cancel/frame snapping/undo, exact 1-frame + 2-frame export order, mixed media, music/ranges, 60-second synthetic 1080p export and recovery. pip check passed. Clean Windows 10/11 and installer validation remain pending.
+Latest executed validation (2026-12-08): **60 tests passed in 159.364 seconds** through scripts/release_check.py, and dependency check passed. This covers the current image/animation, soundtrack import, enlarged-preview, editing, render and recovery regressions. See PROJECT_HANDOVER.md for evidence and limits. Clean Windows 10/11 and installer validation remain pending.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v

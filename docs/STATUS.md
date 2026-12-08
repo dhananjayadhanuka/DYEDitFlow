@@ -194,3 +194,10 @@ Added Enlarge/Restore layout control with F11 toggle and Escape restoration. Enl
 Regression verifies >40% viewer height gain at 1366x760, visible restore control, original-aspect still fitting, restored editing panels, adjustable divider and unchanged project/timing. Updated toolbar-order assertions to refer to the new timeline panel. Image tests now isolate recovery paths in their temporary directory; a pre-existing host recovery file initially caused close-time permission errors, and no host recovery was modified.
 
 Validation: image/preview suite 9 passed in 14.376 seconds; editing suite 21 passed in 3.489 seconds. Diff whitespace check clean. Tests use offscreen Qt layout/interaction, not a claim of audible/native visual playback QA.
+
+
+## Session handover and fresh baseline — 2026-12-08
+
+The earlier requested PROJECT_HANDOVER.md did not exist. Created it in the repository root with owner requirements/decisions, actual features, remaining scope, architecture, schema v5 (no database), commands, known historical fixes/open risks, current Git milestones, release gates and next development priorities. Inspected source/test structures and repository docs; identified unguarded recovery cleanup as an open maintenance follow-up, not an implemented fix. Reconciled README/release-plan current counts and removed stale image-import pending wording while retaining historical evidence.
+
+Ran scripts/release_check.py --report .cache/handover-validation-2026-12-08.json: 60 tests passed in 159.364 seconds, dependency check passed. Synthetic 60-second export/decode/late-range workload 90.132 seconds, 14,286,526 bytes, 1799 decoded frames within the existing tolerance. Documentation-only continuation; no clean-machine/native audible QA, installer, legal clearance or public release claimed.
